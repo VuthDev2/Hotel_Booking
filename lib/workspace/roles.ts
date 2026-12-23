@@ -5,7 +5,9 @@ export type WorkspaceRole = 'Guest' | 'Hotel operator' | 'Finance & support' | '
 
 export type WorkspaceSection =
   | 'Overview'
+  | 'Front desk'
   | 'Reservations'
+  | 'Customers'
   | 'Properties'
   | 'Inventory'
   | 'Guest app'
@@ -21,13 +23,115 @@ export type WorkspaceRoleConfig = {
   description: string
   tone: 'guest' | 'operator' | 'finance' | 'admin'
   icon: LucideIcon
+  member: { name: string; initials: string; title: string }
+  permissions: {
+    manageReservations: boolean
+    manageInventory: boolean
+    manageProperties: boolean
+    exportFinance: boolean
+    executeRefunds: boolean
+    approvePayouts: boolean
+    replyToReviews: boolean
+    moderateReviews: boolean
+    overrideHolds: boolean
+    maskedPiiOnly: boolean
+    manageRbacMfa: boolean
+  }
 }
 
 export const workspaceRoles: Record<WorkspaceRole, WorkspaceRoleConfig> = {
-  Guest: { name: 'Guest', path: '/guest', defaultSection: 'Guest app', sections: ['Guest app'], description: 'Find stays, manage trips and vouchers.', tone: 'guest', icon: UserRound },
-  'Hotel operator': { name: 'Hotel operator', path: '/operator', defaultSection: 'Overview', sections: ['Overview', 'Reservations', 'Properties', 'Inventory', 'Reviews'], description: 'Run arrivals, rooms and daily operations.', tone: 'operator', icon: Hotel },
-  'Finance & support': { name: 'Finance & support', path: '/finance', defaultSection: 'Finance', sections: ['Overview', 'Reservations', 'Finance', 'Reviews'], description: 'Reconcile payments, payouts and refunds.', tone: 'finance', icon: BadgeDollarSign },
-  'Platform admin': { name: 'Platform admin', path: '/admin', defaultSection: 'Trust & safety', sections: ['Overview', 'Properties', 'Finance', 'Trust & safety'], description: 'Oversee access, safety and organization setup.', tone: 'admin', icon: ShieldCheck },
+  Guest: {
+    name: 'Guest',
+    path: '/guest',
+    defaultSection: 'Guest app',
+    sections: ['Guest app'],
+    description: 'Find stays, manage trips and vouchers.',
+    tone: 'guest',
+    icon: UserRound,
+    member: { name: 'Avery Morgan', initials: 'AM', title: 'Guest' },
+    permissions: {
+      manageReservations: false,
+      manageInventory: false,
+      manageProperties: false,
+      exportFinance: false,
+      executeRefunds: false,
+      approvePayouts: false,
+      replyToReviews: false,
+      moderateReviews: false,
+      overrideHolds: false,
+      maskedPiiOnly: false,
+      manageRbacMfa: false,
+    },
+  },
+  'Hotel operator': {
+    name: 'Hotel operator',
+    path: '/operator',
+    defaultSection: 'Overview',
+    sections: ['Overview', 'Front desk', 'Reservations', 'Customers', 'Properties', 'Inventory', 'Reviews', 'Finance'],
+    description: 'Run front desk, arrivals, rooms, folios, and property operations.',
+    tone: 'operator',
+    icon: Hotel,
+    member: { name: 'Jamie Lee', initials: 'JL', title: 'Property manager' },
+    permissions: {
+      manageReservations: true,
+      manageInventory: true,
+      manageProperties: true,
+      exportFinance: false,
+      executeRefunds: false,
+      approvePayouts: false,
+      replyToReviews: true,
+      moderateReviews: false,
+      overrideHolds: false,
+      maskedPiiOnly: false,
+      manageRbacMfa: false,
+    },
+  },
+  'Finance & support': {
+    name: 'Finance & support',
+    path: '/finance',
+    defaultSection: 'Finance',
+    sections: ['Overview', 'Reservations', 'Finance', 'Reviews'],
+    description: 'Reconcile payments, execute refunds, and resolve disputes.',
+    tone: 'finance',
+    icon: BadgeDollarSign,
+    member: { name: 'Riley Chen', initials: 'RC', title: 'Finance specialist' },
+    permissions: {
+      manageReservations: false,
+      manageInventory: false,
+      manageProperties: false,
+      exportFinance: true,
+      executeRefunds: true,
+      approvePayouts: false,
+      replyToReviews: false,
+      moderateReviews: false,
+      overrideHolds: false,
+      maskedPiiOnly: true,
+      manageRbacMfa: false,
+    },
+  },
+  'Platform admin': {
+    name: 'Platform admin',
+    path: '/admin',
+    defaultSection: 'Trust & safety',
+    sections: ['Overview', 'Front desk', 'Reservations', 'Customers', 'Properties', 'Finance', 'Reviews', 'Trust & safety'],
+    description: 'Oversee RBAC, MFA, payouts, moderation, and audit logs.',
+    tone: 'admin',
+    icon: ShieldCheck,
+    member: { name: 'Alex Morgan', initials: 'AM', title: 'Platform administrator (MFA)' },
+    permissions: {
+      manageReservations: true,
+      manageInventory: true,
+      manageProperties: true,
+      exportFinance: true,
+      executeRefunds: true,
+      approvePayouts: true,
+      replyToReviews: false,
+      moderateReviews: true,
+      overrideHolds: true,
+      maskedPiiOnly: false,
+      manageRbacMfa: true,
+    },
+  },
 }
 
 export const workspaceRoleList = Object.values(workspaceRoles)
