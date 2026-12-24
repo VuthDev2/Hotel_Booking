@@ -736,4 +736,252 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ring); outl
   .auth-quick-pills { grid-template-columns: repeat(2, 1fr); }
   .auth-footer { flex-direction: column; align-items: center; gap: 8px; margin-top: 20px; }
 }
+
+/* Sidebar & Topbar professional polish */
+.hotel-sidebar { padding: 18px 14px 14px; border-right: 1px solid #eaedea; background: #fcfcfb; }
+.brand-lockup { font-size: 19px; font-weight: 700; letter-spacing: -0.9px; }
+.workspace-switcher { margin-top: 16px; padding: 8px 10px; border-color: #e6eae6; border-radius: 10px; transition: border-color .15s ease, background .15s ease; }
+.workspace-switcher:hover { border-color: #cfd6d0; background: #f8faf8; }
+.org-dropdown { position: absolute; top: calc(100% + 6px); right: 0; left: 0; z-index: 30; display: grid; gap: 2px; padding: 5px; border: 1px solid #e4e8e4; border-radius: 10px; background: #fff; box-shadow: 0 10px 26px rgb(20 35 28 / 10%); }
+.org-dropdown button { display: flex; align-items: center; justify-content: space-between; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: #36453e; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
+.org-dropdown button:hover { background: #f4f6f4; }
+.org-dropdown button.selected { background: #eaf1ed; color: #1d564b; font-weight: 620; }
+.nav-group { margin-top: 12px; }
+.nav-group-label { display: block; padding: 0 10px 5px; font-size: 10px; font-weight: 650; letter-spacing: 0.08em; color: #95a09a; }
+.nav-item { height: 34px; font-size: 13px; border-radius: 8px; }
+.nav-badge { margin-left: auto; padding: 1px 7px; border-radius: 999px; background: #eef1ee; color: #52615a; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.signout-item { color: #7a837e; margin-bottom: 6px; }
+.signout-item:hover { color: #991b1b; background: #fef2f2; }
+.profile-row { padding: 8px 6px 2px; border-top: 1px solid #ecefec; }
+.topbar { height: 58px; padding: 0 32px; border-bottom: 1px solid #eaedea; background: rgb(255 255 255 / 90%); }
+.breadcrumb-root { padding: 0; border: 0; background: transparent; color: #7e8a83; font-size: 13px; cursor: pointer; }
+.breadcrumb-root:hover { color: #1d564b; }
+.topbar-actions { gap: 12px; }
+.topbar-search-pill { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid #e4e8e4; border-radius: 8px; background: #f8faf8; color: #7a867f; font-size: 12.5px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.topbar-search-pill:hover { border-color: #c9d1cb; background: #fff; color: #31423a; }
+.notif-popover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; width: 290px; padding: 10px; border: 1px solid #e4e8e4; border-radius: 12px; background: #fff; box-shadow: 0 14px 32px rgb(20 35 28 / 12%); }
+.notif-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 8px; border-bottom: 1px solid #f0f2ef; font-size: 12px; }
+.notif-head span { color: #7c8780; font-size: 11px; }
+.notif-empty { margin: 10px 6px 6px; font-size: 12px; color: #7a857e; }
+.notif-item { display: flex; flex-direction: column; gap: 2px; width: 100%; margin-top: 6px; padding: 8px; border: 0; border-radius: 8px; background: #f8faf8; text-align: left; cursor: pointer; }
+.notif-item:hover { background: #eef3ef; }
+.notif-item strong { font-size: 12px; color: #243a33; }
+.notif-item small { font-size: 11px; color: #6e7b74; }
+@media (max-width: 760px) { .topbar-search-pill { display: none; } .topbar { padding: 0 16px; } }
+
+/* Quiet Luxury Editorial Theme (Dribbble/Figma Luxury PMS) */
+:root { --font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; }
+body { font-family: var(--font-sans); color: #1c1a17; }
+.hotel-app { background: #f8f6f2; color: #1c1a17; }
+.hotel-sidebar { background: #fbf9f6; border-right: 1px solid #eae6de; }
+.brand-lockup { font-family: var(--font-serif), Georgia, serif; font-size: 23px; font-weight: 600; letter-spacing: -0.4px; }
+.brand-mark { background: #1b4338; color: #f8f6f2; border-radius: 9px; }
+.brand-period { color: #b5945b; }
+.workspace-switcher { background: #fff; border-color: #e8e4dc; }
+.workspace-avatar { background: #1b4338; color: #f8f6f2; font-family: var(--font-serif), Georgia, serif; }
+.nav-item.active { background: #efece5; color: #1b4338; font-weight: 600; box-shadow: inset 2.5px 0 0 #b5945b; }
+.nav-badge { background: #efece5; color: #6e675d; }
+.topbar { background: rgb(251 249 246 / 88%); border-bottom: 1px solid #eae6de; }
+.topbar-search-pill { background: #fff; border-color: #e8e4dc; color: #7a756d; }
+.topbar-avatar, .profile-photo { background: #e8dfd1; color: #4e3f2c; }
+.page-content { padding: 28px 36px 40px; }
+.page-heading h1 { font-family: var(--font-serif), Georgia, serif; font-size: 34px; font-weight: 600; letter-spacing: -0.4px; color: #1c1a17; }
+.page-heading .eyebrow, .panel .eyebrow { color: #9a886b; font-size: 10.5px; letter-spacing: 0.1em; }
+.page-heading p { color: #7a756d; font-size: 13.5px; }
+.panel { background: #fff; border: 1px solid #e8e4dc; border-radius: 14px; box-shadow: 0 2px 14px rgb(28 25 21 / 2.5%); }
+.panel h2 { font-family: var(--font-serif), Georgia, serif; font-size: 22px; font-weight: 600; letter-spacing: -0.2px; color: #1c1a17; }
+.button-primary { background: #1b4338; color: #fff; border-radius: 9px; }
+.button-primary:hover { background: #14332a; }
+.button-secondary { background: #fff; border-color: #e2ddd4; color: #2c2924; border-radius: 9px; }
+.button-secondary:hover { background: #faf8f4; border-color: #cfc8bc; }
+.luxury-ticker { display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; border: 1px solid #e8e4dc; border-radius: 14px; box-shadow: 0 2px 14px rgb(28 25 21 / 2.5%); margin-bottom: 22px; overflow: hidden; }
+.luxury-ticker-cell { padding: 22px 24px; border-right: 1px solid #efece5; display: flex; flex-direction: column; gap: 6px; }
+.luxury-ticker-cell:last-child { border-right: 0; }
+.luxury-ticker-head { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: #8c857b; }
+.luxury-ticker-head svg { color: #b5945b; }
+.luxury-ticker-value { font-family: var(--font-serif), Georgia, serif; font-size: 32px; font-weight: 600; line-height: 1.1; color: #1c1a17; font-variant-numeric: tabular-nums; margin-top: 4px; }
+.luxury-ticker-foot { font-size: 11.5px; color: #7a756d; display: flex; align-items: center; gap: 6px; }
+.luxury-ticker-foot strong { color: #2a5b3f; font-weight: 600; }
+.reservations-table th { font-size: 10.5px; letter-spacing: 0.08em; color: #8c857b; border-bottom-color: #efece5; }
+.reservations-table td { padding-top: 14px; padding-bottom: 14px; border-bottom-color: #f4f1ea; }
+.status-confirmed { background: #e6efe9; color: #2a5b3f; }
+.status-checked-in { background: #eae8f2; color: #3f3668; }
+.status-pending { background: #faf1e1; color: #8a621e; }
+.status-cancelled { background: #fbeae8; color: #9e3a30; }
+@media (max-width: 980px) { .luxury-ticker { grid-template-columns: repeat(2, 1fr); } .luxury-ticker-cell { border-bottom: 1px solid #efece5; } }
+@media (max-width: 640px) { .luxury-ticker { grid-template-columns: 1fr; } .page-content { padding: 18px 16px 32px; } }
+
+/* Mint-Emerald Guest Mini App (Pinterest Inspiration) */
+.mint-guest-shell { display: grid; min-height: 100vh; grid-template-columns: minmax(280px, 1fr) minmax(360px, 430px); align-items: center; justify-content: center; gap: clamp(40px, 8vw, 120px); padding: 28px; background: linear-gradient(135deg, #c5e8dc 0%, #e8f5f0 55%, #f3f7f5 100%); }
+@media (max-width: 900px) { .mint-guest-shell { grid-template-columns: 1fr; padding: 12px; } .mint-guest-shell .guest-site-intro { display: none; } }
+.mint-phone-frame { position: relative; width: min(100%, 420px); height: min(840px, calc(100vh - 36px)); margin: auto; overflow: hidden; border: 8px solid #16221e; border-radius: 38px; background: #fff; box-shadow: 0 28px 70px rgb(15 35 28 / 22%); display: flex; flex-direction: column; }
+@media (max-width: 500px) { .mint-phone-frame { width: 100%; height: 100vh; border: 0; border-radius: 0; } }
+.mint-scroll { flex: 1; overflow-y: auto; padding-bottom: 78px; scrollbar-width: none; }
+.mint-scroll::-webkit-scrollbar { display: none; }
+.mint-toast { position: absolute; top: 14px; left: 16px; right: 16px; z-index: 50; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 12px; background: #0f172a; color: #fff; font-size: 12px; font-weight: 500; box-shadow: 0 10px 24px rgb(0 0 0 / 20%); }
+.mint-top-wash { padding: 20px 18px 8px; background: linear-gradient(180deg, #d7f2e7 0%, #ffffff 100%); }
+.mint-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.mint-header strong { font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.4px; }
+.mint-header-actions { display: flex; align-items: center; gap: 8px; }
+.mint-currency-pill { height: 34px; padding: 0 11px; border: 1px solid #d1e7dd; border-radius: 999px; background: #fff; color: #0f172a; font-size: 11px; font-weight: 700; cursor: pointer; }
+.mint-circle-btn { position: relative; display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid #e5e7eb; border-radius: 50%; background: #fff; color: #111827; cursor: pointer; }
+.mint-circle-btn i { position: absolute; top: 7px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: #10b981; }
+.mint-hero-card { position: relative; min-height: 235px; padding: 14px; border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(180deg, rgb(15 23 42 / 25%), rgb(15 23 42 / 72%)), url('/hotel-suite.png') center/cover; color: #fff; }
+.mint-search-bar { display: flex; align-items: center; gap: 9px; width: 100%; height: 42px; padding: 0 14px; border: 0; border-radius: 999px; background: #fff; color: #4b5563; font-size: 12.5px; cursor: pointer; box-shadow: 0 6px 18px rgb(0 0 0 / 12%); }
+.mint-search-bar span { flex: 1; text-align: left; }
+.mint-hero-copy { text-align: center; padding: 12px 8px 6px; }
+.mint-hero-copy h1 { margin: 0 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
+.mint-hero-copy p { margin: 0 0 12px; font-size: 11.5px; color: #e5e7eb; }
+.mint-hero-copy button { padding: 8px 20px; border: 1px solid rgb(255 255 255 / 45%); border-radius: 999px; background: rgb(255 255 255 / 22%); backdrop-filter: blur(8px); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.mint-section { padding: 16px 18px 0; }
+.mint-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.mint-section-head h2 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
+.mint-section-head button { border: 0; background: none; color: #059669; font-size: 12px; font-weight: 650; cursor: pointer; }
+.mint-featured-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+.mint-featured-scroll::-webkit-scrollbar { display: none; }
+.mint-featured-card { flex: 0 0 198px; border-radius: 16px; overflow: hidden; border: 1px solid #f1f5f9; background: #fff; }
+.mint-featured-img { position: relative; display: block; width: 100%; height: 124px; border: 0; cursor: pointer; background: url('/hotel-suite.png') center/cover; }
+.mint-featured-img.aster { background: linear-gradient(135deg, rgb(20 40 35 / 35%), rgb(20 40 35 / 15%)), url('/hotel-suite.png') center/cover; }
+.mint-featured-img.river { background: linear-gradient(135deg, rgb(16 185 129 / 25%), rgb(15 23 42 / 30%)), url('/hotel-suite.png') center/cover; }
+.mint-price-pill { position: absolute; top: 8px; right: 8px; padding: 4px 9px; border-radius: 999px; background: #10b981; color: #fff; font-size: 10.5px; font-weight: 700; }
+.mint-featured-body { display: grid; gap: 2px; width: 100%; padding: 10px 12px; border: 0; background: #fff; text-align: left; cursor: pointer; }
+.mint-featured-body strong { font-size: 13px; color: #0f172a; }
+.mint-featured-body small { font-size: 11px; color: #64748b; }
+.mint-search-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 12px; border-bottom: 1px solid #f1f5f9; }
+.mint-search-header > div { text-align: center; display: grid; }
+.mint-search-header strong { font-size: 14px; color: #0f172a; }
+.mint-search-header small { font-size: 11px; color: #64748b; }
+.mint-filter-row { display: flex; gap: 8px; padding: 10px 16px; overflow-x: auto; scrollbar-width: none; }
+.mint-filter-row button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 6px 12px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #334155; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.mint-filter-row button.active { border-color: #10b981; background: #ecfdf5; color: #047857; }
+.mint-results-list { display: grid; gap: 14px; padding: 4px 16px 16px; }
+.mint-result-card { border-radius: 18px; overflow: hidden; border: 1px solid #e2e8f0; background: #fff; }
+.mint-result-img { position: relative; height: 152px; background: url('/hotel-suite.png') center/cover; }
+.mint-heart-btn { position: absolute; top: 10px; left: 10px; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 50%; background: rgb(15 23 42 / 40%); cursor: pointer; }
+.mint-result-body { padding: 12px 14px; display: grid; gap: 6px; }
+.mint-result-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mint-result-title strong { font-size: 15px; color: #0f172a; }
+.mint-result-title span { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #475569; font-weight: 600; }
+.mint-result-loc { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: #64748b; }
+.mint-result-foot { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 4px; }
+.mint-result-foot > div { display: grid; gap: 3px; font-size: 11px; color: #475569; }
+.mint-result-foot > div span { display: inline-flex; align-items: center; gap: 5px; }
+.mint-black-btn { padding: 9px 16px; border: 0; border-radius: 999px; background: #0f172a; color: #fff; font-size: 12px; font-weight: 650; cursor: pointer; }
+.mint-black-btn.small { padding: 6px 11px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+.mint-black-btn:disabled { opacity: 0.5; }
+.mint-outline-btn { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #334155; font-size: 11px; font-weight: 600; cursor: pointer; }
+.mint-trip-card { padding: 14px; border-radius: 16px; border: 1px solid #e2e8f0; background: #fff; display: grid; gap: 4px; }
+.mint-trip-card small { font-size: 11.5px; color: #64748b; }
+.mint-status { font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; }
+.mint-status.ok { background: #d1fae5; color: #065f46; }
+.mint-stat-box { padding: 14px; border-radius: 14px; border: 1px solid #e2e8f0; background: #f8fafc; display: grid; gap: 4px; }
+.mint-stat-box span { font-size: 11px; color: #64748b; }
+.mint-stat-box strong { font-size: 20px; color: #0f172a; }
+.mint-bottom-nav { position: absolute; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(4, 1fr); height: 64px; border-top: 1px solid #f1f5f9; background: rgb(255 255 255 / 96%); backdrop-filter: blur(10px); }
+.mint-bottom-nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: none; color: #94a3b8; font-size: 10.5px; font-weight: 600; cursor: pointer; }
+.mint-bottom-nav button.active { color: #059669; }
+.mint-room-sheet { width: 100%; max-height: 90%; overflow-y: auto; border-radius: 26px 26px 0 0; background: #fff; }
+.mint-room-hero { height: 170px; padding: 14px; background: url('/hotel-suite.png') center/cover; }
+.mint-room-mint-band { padding: 16px 18px; background: #e3f5ed; }
+.mint-room-mint-band h2 { margin: 0; font-size: 18px; font-weight: 700; color: #0f172a; }
+.mint-room-mint-band small { font-size: 11.5px; color: #475569; }
+.mint-amenity-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.mint-amenity-cards > div { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 6px; border-radius: 12px; background: #fff; color: #0f172a; font-size: 11px; font-weight: 600; }
+.mint-amenity-cards svg { color: #059669; }
+.mint-rate-list { padding: 14px 16px 22px; display: grid; gap: 10px; background: #f8fafc; }
+.mint-rate-card { padding: 14px; border-radius: 16px; background: #fff; border: 1px solid #e2e8f0; display: grid; gap: 4px; }
+.mint-rate-card strong { font-size: 14px; color: #0f172a; }
+.mint-rate-card small { font-size: 11.5px; color: #64748b; }
+.mint-rate-tag { width: fit-content; padding: 3px 9px; border-radius: 999px; font-size: 10px; font-weight: 700; margin-bottom: 2px; }
+.mint-rate-tag.blue { background: #e0f2fe; color: #0369a1; }
+.mint-rate-tag.purple { background: #ede9fe; color: #6d28d9; }
+.mint-rate-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.mint-rate-foot b { font-size: 18px; color: #0f172a; }
+.mint-rate-foot span { font-size: 11.5px; color: #64748b; }
+.mint-checkin-note { margin: 4px 0 0; font-size: 11px; color: #64748b; text-align: center; }
+
+/* Real Cambodia Hotel & Room Photography */
+.mint-hero-card { background: linear-gradient(180deg, rgb(15 23 42 / 22%), rgb(15 23 42 / 74%)), url('/images/real-grand-angkor.jpg') center/cover; }
+.mint-featured-img.angkor, .mint-result-img.angkor, .mint-room-hero.angkor, .property-card-image.angkor { background: url('/images/real-siem-reap-hotel.jpg') center/cover; }
+.mint-featured-img.grand, .mint-result-img.grand, .mint-room-hero.grand, .property-card-image.grand { background: url('/images/real-grand-angkor.jpg') center/cover; }
+.mint-featured-img.mekong, .mint-result-img.mekong, .mint-room-hero.mekong, .property-card-image.mekong { background: url('/images/real-phnom-penh-hotel.jpg') center/cover; }
+.mint-featured-img.kampot, .mint-result-img.kampot, .mint-room-hero.kampot, .property-card-image.kampot { background: url('/images/kampot-lodge.jpg') center/cover; }
+.mint-featured-card { box-shadow: 0 4px 16px rgb(15 23 42 / 5%); transition: transform .15s ease, box-shadow .15s ease; }
+.mint-featured-card:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgb(15 23 42 / 8%); }
+.mint-result-card { box-shadow: 0 4px 18px rgb(15 23 42 / 5%); }
+.mint-rate-card-top { display: flex; gap: 12px; align-items: center; }
+.mint-rate-thumb { width: 64px; height: 64px; border-radius: 12px; flex: 0 0 auto; background: url('/images/real-siem-reap-suite.jpg') center/cover; }
+.mint-cambodia-badge { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; padding: 5px 10px; border-radius: 999px; background: #ecfdf5; color: #065f46; font-size: 11px; font-weight: 600; }
+
+/* Cross-Device Responsive Polish (360px Mobile, Telegram WebView, Tablet, Desktop) */
+.mint-bottom-nav { height: calc(64px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.mint-scroll { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+.table-scroll { -webkit-overflow-scrolling: touch; overflow-x: auto; }
+
+@media (max-width: 1024px) {
+  .overview-grid, .finance-cards, .property-cards-grid, .trust-grid { grid-template-columns: 1fr !important; }
+}
+
+@media (max-width: 640px) {
+  .page-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .page-heading h1 { font-size: 28px; }
+  .booking-modal { width: calc(100vw - 24px); max-height: 90dvh; overflow-y: auto; padding: 22px 18px; }
+  .auth-input input { font-size: 16px; }
+  .reservation-toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .filter-tabs { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+}
+
+@media (max-width: 540px) {
+  .mint-guest-shell { padding: 0; }
+  .mint-phone-frame { width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+  .environment-pill { display: none; }
+}
+
+@media (max-width: 390px) {
+  .mint-header strong { font-size: 17px; }
+  .mint-currency-pill { height: 30px; padding: 0 8px; font-size: 10.5px; }
+  .mint-circle-btn { width: 32px; height: 32px; }
+  .mint-featured-card { flex: 0 0 172px; }
+  .mint-result-foot { flex-wrap: wrap; gap: 10px; }
+  .role-pill { display: none; }
+}
 @media (max-width: 760px) { .guest-site-shell { display: block; padding: 0; background: #fffdf9; }.guest-site-intro { display: none; }.guest-app-shell { width: 100%; min-height: 100svh; border: 0; border-radius: 0; box-shadow: none; }.guest-content { max-height: calc(100svh - 413px); } }
+
+/* Single-Resort Flagship Mini App Cards */
+.mint-resort-badge { display: inline-flex; align-items: center; gap: 5px; margin: 0 auto 8px; padding: 4px 10px; border-radius: 999px; background: rgb(15 23 42 / 55%); backdrop-filter: blur(8px); font-size: 11px; font-weight: 600; color: #f8fafc; }
+.mint-amenity-chip { background: #f8fafc !important; border: 1px solid #e2e8f0 !important; color: #334155 !important; font-size: 11.5px !important; }
+.mint-room-home-card { border: 1px solid #e5e7eb; border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 6px 18px rgb(15 23 42 / 4%); }
+.mint-room-home-img { position: relative; display: block; width: 100%; height: 146px; border: 0; padding: 0; background-size: cover; background-position: center; cursor: pointer; }
+.mint-room-home-body { padding: 12px 14px 14px; display: grid; gap: 8px; }
+.mint-room-home-top strong { display: block; font-size: 15px; font-weight: 700; color: #0f172a; }
+.mint-room-home-top small { display: block; margin-top: 2px; font-size: 12px; color: #64748b; }
+.mint-promo-tag { display: inline-block; width: fit-content; padding: 3px 8px; border-radius: 999px; background: #ecfdf5; color: #047857; font-size: 11px; font-weight: 600; }
+.mint-room-home-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid #f1f5f9; }
+.mint-room-home-foot b { font-size: 15.5px; font-weight: 700; color: #0f172a; }
+.mint-room-home-foot span { font-size: 11.5px; color: #64748b; }
+.mint-segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 12px; background: #f1f5f9; }
+.mint-segmented button { height: 32px; border: 0; border-radius: 9px; background: transparent; color: #64748b; font-size: 12px; font-weight: 600; cursor: pointer; }
+.mint-segmented button.active { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgb(15 23 42 / 8%); }
+.mint-pref-card { margin-top: 12px; padding: 4px 14px; border: 1px solid #e5e7eb; border-radius: 16px; background: #fff; }
+.mint-pref-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; font-weight: 600; color: #0f172a; }
+.mint-pref-row:last-child { border-bottom: 0; }
+.mint-brand-lockup { display: grid; gap: 1px; }
+.mint-brand-eyebrow { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; color: #059669; }
+.mint-brand-lockup strong { font-size: 16px; line-height: 1.15; }
+.mint-hero-editorial { min-height: 204px; justify-content: space-between; }
+.mint-hero-top-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mint-hero-top-row .mint-resort-badge { margin: 0; }
+.mint-stay-selector-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin-top: 10px; padding: 10px 12px; border: 1px solid #d1e7dd; border-radius: 16px; background: #fff; box-shadow: 0 8px 20px rgb(15 23 42 / 6%); text-align: left; cursor: pointer; }
+.mint-stay-selector-card small { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; color: #64748b; }
+.mint-stay-selector-card strong { display: block; font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 1px; }
+.mint-stay-divider { width: 1px; height: 26px; background: #e2e8f0; }
+.mint-stay-cta { padding: 7px 12px; border-radius: 999px; background: #0f172a; color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.mint-signatures-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 14px 18px 0; }
+.mint-signature-tile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; padding: 10px 4px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fff; color: #0f172a; font-size: 10.5px; font-weight: 600; }
+.mint-signature-tile svg { color: #059669; }
+.mint-direct-trust { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 16px 18px 6px; padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px; font-weight: 600; color: #475569; text-align: center; }
+.mint-inline-search-card { margin: 12px 16px 4px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 16px; background: #f8fafc; display: grid; gap: 10px; }
+.mint-inline-dates, .mint-inline-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mint-inline-search-card label { display: grid; gap: 3px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.mint-inline-search-card label span { font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; color: #64748b; }
+.mint-inline-search-card label input { width: 100%; border: 0; outline: none; font-size: 12.5px; font-weight: 600; color: #0f172a; background: transparent; }

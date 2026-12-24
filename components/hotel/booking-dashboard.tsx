@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays,
-  Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, CreditCard,
-  Ellipsis, FileText, Filter, Hotel, LayoutDashboard, LifeBuoy, MapPin, Menu,
+  Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, CircleHelp, Clock3, CreditCard,
+  Ellipsis, FileText, Filter, Hotel, LayoutDashboard, LifeBuoy, LogOut, MapPin, Menu,
   MessageSquareText, Minus, MoreHorizontal, Plus, Search, Settings2, ShieldCheck,
   SlidersHorizontal, Sparkles, Star, TicketCheck, Users, WalletCards, X,
 } from 'lucide-react'
@@ -88,32 +88,221 @@ function formatMoney(value: number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value)
 }
 
-function Sidebar({ active, onSelect, mobileOpen, onClose, role }: { active: Section; onSelect: (section: Section) => void; mobileOpen: boolean; onClose: () => void; role: WorkspaceRole }) {
+function Sidebar({
+  active,
+  onSelect,
+  mobileOpen,
+  onClose,
+  role,
+  counts,
+}: {
+  active: Section
+  onSelect: (section: Section) => void
+  mobileOpen: boolean
+  onClose: () => void
+  role: WorkspaceRole
+  counts: { frontDesk: number; reservations: number }
+}) {
   const roleConfig = workspaceRoles[role]
+  const [orgMenuOpen, setOrgMenuOpen] = useState(false)
+  const [selectedOrg, setSelectedOrg] = useState('Romdoul Hospitality Cambodia')
+  const orgOptions =
+    role === 'Platform admin' || role === 'Finance & support'
+      ? ['All Organizations', 'Romdoul Hospitality Cambodia', 'Mekong & Coast Group']
+      : ['Romdoul Hospitality Cambodia']
+
   return <>
     {mobileOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={onClose} />}
     <aside className={`hotel-sidebar ${mobileOpen ? 'is-open' : ''}`}>
-      <div className="brand-lockup"><div className="brand-mark"><Hotel size={19} strokeWidth={1.7} /></div><span>staywise<span className="brand-period">.</span></span><button className="mobile-close icon-button" onClick={onClose} aria-label="Close navigation"><X size={18} /></button></div>
-      <button className="workspace-switcher"><span className="workspace-avatar">M</span><span className="workspace-copy"><strong>Mori Hospitality</strong><small>SRS 2.0 Engine</small></span><ChevronDown size={15} /></button>
+      <div className="brand-lockup">
+        <div className="brand-mark"><Hotel size={17} strokeWidth={1.8} /></div>
+        <span>staywise<span className="brand-period">.</span></span>
+        <button className="mobile-close icon-button" onClick={onClose} aria-label="Close navigation"><X size={18} /></button>
+      </div>
+
+      <div style={{ position: 'relative' }}>
+        <button className="workspace-switcher" onClick={() => setOrgMenuOpen((v) => !v)}>
+          <span className="workspace-avatar">{selectedOrg[0]}</span>
+          <span className="workspace-copy">
+            <strong>{selectedOrg}</strong>
+            <small>{role === 'Platform admin' ? 'Global scope' : 'Cambodia & Japan'}</small>
+          </span>
+          <ChevronsUpDown size={14} />
+        </button>
+        {orgMenuOpen && (
+          <div className="org-dropdown">
+            {orgOptions.map((org) => (
+              <button
+                key={org}
+                className={selectedOrg === org ? 'selected' : ''}
+                onClick={() => {
+                  setSelectedOrg(org)
+                  setOrgMenuOpen(false)
+                }}
+              >
+                <span>{org}</span>
+                {selectedOrg === org && <Check size={13} />}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="sidebar-divider" />
-      <nav aria-label="Main navigation">
-        {navGroups.map(group => {
-          const visibleItems = group.items.filter(item => roleConfig.sections.includes(item.name))
-          return visibleItems.length ? <div className="nav-group" key={group.label}><span className="nav-group-label">{group.label}</span>{visibleItems.map(item => {
-            const Icon = item.icon
-            return <button key={item.name} className={`nav-item ${active === item.name ? 'active' : ''}`} onClick={() => { onSelect(item.name); onClose() }}><Icon size={18} strokeWidth={1.8} /><span>{item.name}</span></button>
-          })}</div> : null
+
+      <nav aria-label="Main navigation" style={{ flex: 1, overflowY: 'auto' }}>
+        {navGroups.map((group) => {
+          const visibleItems = group.items.filter((item) => roleConfig.sections.includes(item.name))
+          return visibleItems.length ? (
+            <div className="nav-group" key={group.label}>
+              <span className="nav-group-label">{group.label}</span>
+              {visibleItems.map((item) => {
+                const Icon = item.icon
+                const badgeCount =
+                  item.name === 'Front desk'
+                    ? counts.frontDesk
+                    : item.name === 'Reservations'
+                      ? counts.reservations
+                      : 0
+                return (
+                  <button
+                    key={item.name}
+                    className={`nav-item ${active === item.name ? 'active' : ''}`}
+                    onClick={() => {
+                      onSelect(item.name)
+                      onClose()
+                    }}
+                  >
+                    <Icon size={16} strokeWidth={1.8} />
+                    <span>{item.name}</span>
+                    {badgeCount > 0 && <span className="nav-badge">{badgeCount}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null
         })}
       </nav>
-      <div className="sidebar-bottom"><div className="support-card"><div className="support-icon"><Sparkles size={16} /></div><strong>SRS-THB-2.0-GA</strong><p>{role === 'Platform admin' ? 'All release gates and audit logs are live.' : 'Connected to PostgreSQL 19 & ledger engine.'}</p><button onClick={() => onSelect(roleConfig.sections.includes('Trust & safety') ? 'Trust & safety' : roleConfig.defaultSection)}>Open controls <ArrowRight size={13} /></button></div><button className="nav-item" onClick={async () => { await fetch('/v1/auth/logout', { method: 'POST' }); window.localStorage.removeItem('staywise-api-token'); window.localStorage.removeItem('staywise-api-role'); window.localStorage.removeItem('staywise-demo-session'); window.location.href = '/' }}><Settings2 size={18} /><span>Sign out</span></button><div className="profile-row"><div className="profile-photo">{roleConfig.member.initials}</div><span className="profile-copy"><strong>{roleConfig.member.name}</strong><small>{roleConfig.member.title}</small></span><Ellipsis size={19} className="profile-more" /></div></div>
+
+      <div className="sidebar-bottom">
+        <button
+          className="nav-item signout-item"
+          onClick={async () => {
+            await fetch('/v1/auth/logout', { method: 'POST' })
+            window.localStorage.removeItem('staywise-api-token')
+            window.localStorage.removeItem('staywise-api-role')
+            window.localStorage.removeItem('staywise-demo-session')
+            window.location.href = '/'
+          }}
+        >
+          <LogOut size={16} strokeWidth={1.8} />
+          <span>Sign out</span>
+        </button>
+        <div className="profile-row">
+          <div className="profile-photo">{roleConfig.member.initials}</div>
+          <span className="profile-copy">
+            <strong>{roleConfig.member.name}</strong>
+            <small>{roleConfig.member.title}</small>
+          </span>
+        </div>
+      </div>
     </aside>
   </>
 }
 
-function Topbar({ title, onMenu, role }: { title: Section; onMenu: () => void; role: WorkspaceRole }) {
+function Topbar({
+  title,
+  onMenu,
+  role,
+  onNavigate,
+  reservations,
+}: {
+  title: Section
+  onMenu: () => void
+  role: WorkspaceRole
+  onNavigate: (section: Section) => void
+  reservations: Reservation[]
+}) {
   const config = workspaceRoles[role]
   const RoleIcon = config.icon
-  return <header className="topbar"><div className="topbar-heading"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={onMenu}><Menu size={20} /></button><div className="breadcrumbs"><span>Workspace</span><ChevronRight size={14} /><strong>{title}</strong></div></div><div className="topbar-actions"><div className={`role-pill role-${config.tone}`}><RoleIcon size={13} /><span>{role}</span></div><div className="environment-pill"><span />Live engine</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={19} /><i /></button><button className="help-button"><CircleHelp size={17} /><span>Help</span></button><div className="topbar-avatar">{config.member.initials}</div></div></header>
+  const [notifOpen, setNotifOpen] = useState(false)
+  const fpcsPending = reservations.filter((r) => r.fpcsStatus === 'PENDING' && r.status !== 'CANCELLED')
+
+  return (
+    <header className="topbar">
+      <div className="topbar-heading">
+        <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={onMenu}>
+          <Menu size={19} />
+        </button>
+        <div className="breadcrumbs">
+          <button
+            className="breadcrumb-root"
+            onClick={() => onNavigate(config.sections.includes('Overview') ? 'Overview' : config.defaultSection)}
+          >
+            Workspace
+          </button>
+          <ChevronRight size={13} />
+          <strong>{title}</strong>
+        </div>
+      </div>
+
+      <div className="topbar-actions">
+        <button
+          className="topbar-search-pill"
+          onClick={() => onNavigate('Reservations')}
+          aria-label="Search reservations"
+        >
+          <Search size={14} />
+          <span>Search bookings…</span>
+        </button>
+
+        <div className={`role-pill role-${config.tone}`}>
+          <RoleIcon size={13} />
+          <span>{role}</span>
+        </div>
+
+        <div style={{ position: 'relative' }}>
+          <button
+            className="icon-button notification-button"
+            aria-label="Notifications"
+            onClick={() => setNotifOpen((v) => !v)}
+          >
+            <Bell size={18} />
+            {fpcsPending.length > 0 && <i />}
+          </button>
+          {notifOpen && (
+            <div className="notif-popover">
+              <div className="notif-head">
+                <strong>Notifications</strong>
+                <span>{fpcsPending.length} pending</span>
+              </div>
+              {fpcsPending.length === 0 ? (
+                <p className="notif-empty">All arrivals and FPCS records are up to date.</p>
+              ) : (
+                fpcsPending.slice(0, 3).map((item) => (
+                  <button
+                    key={item.ref}
+                    className="notif-item"
+                    onClick={() => {
+                      setNotifOpen(false)
+                      onNavigate(config.sections.includes('Front desk') ? 'Front desk' : 'Reservations')
+                    }}
+                  >
+                    <strong>{item.ref} · {item.guest}</strong>
+                    <small>FPCS registration pending · {item.property}</small>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="topbar-avatar" title={`${config.member.name} (${role})`}>
+          {config.member.initials}
+        </div>
+      </div>
+    </header>
+  )
 }
 
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
@@ -141,21 +330,161 @@ function ReservationTable({ reservations, compact = false, onSelect }: { reserva
   return <div className="table-scroll"><table className={`reservations-table ${compact ? 'compact-table' : ''}`}><thead><tr><th>GUEST</th><th>PROPERTY &amp; ROOM</th><th>STAY</th><th>STATUS</th><th className="amount-cell">TOTAL</th>{!compact && <th />}</tr></thead><tbody>{reservations.map((item) => <tr key={item.ref} onClick={() => onSelect?.(item)}><td><div className="guest-cell"><span className={`guest-avatar avatar-${item.color}`}>{item.initials}</span><span><strong>{item.guest}</strong><small>{item.ref}</small></span></div></td><td><strong className="table-primary">{item.property}</strong><small>{item.room}</small></td><td><strong className="table-primary">{item.dates}</strong><small>{item.nights} nights</small></td><td><Status status={item.status} /></td><td className="amount-cell"><strong>{formatMoney(item.amount)}</strong></td>{!compact && <td><button className="icon-button row-more" aria-label={`More actions for ${item.guest}`}><MoreHorizontal size={17} /></button></td>}</tr>)}</tbody></table></div>
 }
 
-function Overview({ reservations, onSection, role }: { reservations: Reservation[]; onSection: (section: Section) => void; role: WorkspaceRole }) {
-  const totalGross = reservations.reduce((s, r) => s + (r.status !== 'CANCELLED' && r.status !== 'EXPIRED' ? r.amount : 0), 0)
-  const focus = {
-    Guest: { greeting: 'Welcome back, Avery', description: 'Find the details for your next stay.', kicker: 'YOUR STAY', title: <>Your next<br className="desktop-break" /> escape awaits.</>, message: 'Browse thoughtful stays and keep your trip details close.', action: 'Explore stays', section: 'Guest app' as Section, metrics: [['Saved stays', '02', '—', TicketCheck], ['Total trips', String(reservations.length), '—', CalendarDays], ['Travel credits', '$120', '—', WalletCards], ['Member perks', '03', '—', Star]] },
-    'Hotel operator': { greeting: 'Good morning, Jamie', description: 'Live operational snapshot across your properties.', kicker: 'YOUR WEEK AT A GLANCE', title: <>Make room for a<br className="desktop-break" /> great week.</>, message: 'Atomic inventory locking and arrival manifests are active.', action: 'Explore reservations', section: 'Reservations' as Section, metrics: [['Gross booking value', formatMoney(totalGross), 'Live', WalletCards], ['Reservations', String(reservations.length), 'Live', CalendarDays], ['Occupancy', '82%', '6.4%', Hotel], ['Average nightly rate', '$295', '2.1%', ArrowUpRight]] },
-    'Finance & support': { greeting: 'Good morning, Riley', description: 'Double-entry ledger balances and PSP settlement checks.', kicker: 'RECONCILIATION DESK', title: <>Keep every<br className="desktop-break" /> payout clear.</>, message: 'All journals balance (DEBIT == CREDIT) and PSP clearing is live.', action: 'Review finance', section: 'Finance' as Section, metrics: [['Gross settled', formatMoney(totalGross), 'Live', WalletCards], ['Active bookings', String(reservations.length), 'Live', Clock3], ['Reconciliation', '100%', 'Balanced', Check], ['Open disputes', '0', '—', MessageSquareText]] },
-    'Platform admin': { greeting: 'Good morning, Alex', description: 'Platform health, RBAC enforcement, and release gate readiness.', kicker: 'PLATFORM OVERSIGHT', title: <>Keep every<br className="desktop-break" /> workspace ready.</>, message: 'All 6 SRS-THB-2.0-GA release gates are wired and active.', action: 'Open trust & safety', section: 'Trust & safety' as Section, metrics: [['Active properties', '03', 'Live', Hotel], ['Controls ready', '6 / 6', '100%', ShieldCheck], ['Monitored bookings', String(reservations.length), 'Live', Activity], ['Gross monitored', formatMoney(totalGross), 'Live', WalletCards]] },
-  }[role]
+function Overview({
+  reservations,
+  properties,
+  onSection,
+  role,
+}: {
+  reservations: Reservation[]
+  properties: { id: string; name: string; city: string; country: string; total_rooms: number; gross_cents: number; active_bookings: number; rating: number }[]
+  onSection: (section: Section) => void
+  role: WorkspaceRole
+}) {
+  const activeReservations = reservations.filter((r) => r.status !== 'CANCELLED' && r.status !== 'EXPIRED')
+  const totalGross = activeReservations.reduce((s, r) => s + r.amount, 0)
+  const confirmedCount = reservations.filter((r) => r.status === 'CONFIRMED').length
+  const inHouseCount = reservations.filter((r) => r.status === 'CHECKED_IN').length
+  const avgBooking = activeReservations.length > 0 ? totalGross / activeReservations.length : 0
+  const maxPropGross = Math.max(1, ...properties.map((p) => p.gross_cents))
+
+  const todayLabel = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).toUpperCase()
+
+  const greetingByRole: Record<WorkspaceRole, { title: string; subtitle: string }> = {
+    Guest: { title: 'Your stays', subtitle: 'Manage upcoming trips and vouchers.' },
+    'Hotel operator': { title: 'Operations overview', subtitle: 'Daily arrivals, room availability, and property revenue.' },
+    'Finance & support': { title: 'Finance overview', subtitle: 'Settled volume, ledger balance, and payout readiness.' },
+    'Platform admin': { title: 'Platform overview', subtitle: 'Live portfolio performance, reservations, and system health.' },
+  }
+
   return <>
-    <PageHeading eyebrow="TUESDAY, DECEMBER 23, 2026" title={focus.greeting} description={focus.description} action={<button className="button button-secondary"><CalendarDays size={16} /> Dec 17 — Dec 28 <ChevronDown size={14} /></button>} />
-    <div className={`welcome-strip role-welcome-${workspaceRoles[role].tone}`}><div className="welcome-copy"><span className="welcome-kicker"><span className="live-dot" /> {focus.kicker}</span><h2>{focus.title}</h2><p>{focus.message}</p><button className="welcome-link" onClick={() => onSection(focus.section)}>{focus.action} <ArrowRight size={15} /></button></div><div className="welcome-image" role="img" aria-label="Sunlit Kyoto hotel suite"><div className="image-caption"><MapPin size={13} /> KYOTO, JAPAN</div></div><div className="welcome-vertical-label">MORI HOUSE · KYOTO</div></div>
-    <div className="metric-grid">{focus.metrics.map(([label, value, change, icon]) => <Metric key={label as string} label={label as string} value={value as string} change={change as string} note="live engine" icon={icon as typeof WalletCards} positive />)}</div>
-    <div className="overview-grid"><section className="panel revenue-panel"><div className="panel-header"><div><span className="eyebrow">PERFORMANCE</span><h2>Booking overview</h2></div><button className="select-button">This week <ChevronDown size={14} /></button></div><div className="chart-summary"><div><strong>{formatMoney(totalGross)}</strong><span><ArrowUpRight size={14} /> Live</span></div><small>Gross booking value</small></div><div className="chart-wrap"><div className="chart-y-labels"><span>$8k</span><span>$6k</span><span>$4k</span><span>$2k</span><span>$0</span></div><div className="chart-area"><div className="chart-gridlines"><i /><i /><i /><i /><i /></div><div className="bar-set">{daily.map((item, index) => <div className="bar-column" key={item.day}><div className={`bar-track ${index === 5 ? 'highlight' : ''}`}><div className="bar-fill" style={{ height: `${item.value}%` }} /></div><span>{item.day}</span></div>)}</div></div></div><div className="chart-legend"><span><i className="legend-dot current" /> This week</span><span><i className="legend-dot previous" /> Last week</span></div></section>
-      <section className="panel arrivals-panel"><div className="panel-header"><div><span className="eyebrow">TODAY · DEC 23</span><h2>Arrivals &amp; departures</h2></div><button className="icon-button" aria-label="More arrival options"><MoreHorizontal size={19} /></button></div><div className="arrival-summary"><div><span className="arrival-number">{String(reservations.filter(r => r.status === 'CONFIRMED').length).padStart(2, '0')}</span><small>Confirmed</small></div><span className="arrival-separator" /><div><span className="arrival-number">{String(reservations.filter(r => r.status === 'CHECKED_IN').length).padStart(2, '0')}</span><small>In house</small></div><button className="arrival-arrow" aria-label="View all arrivals" onClick={() => onSection('Reservations')}><ArrowRight size={16} /></button></div><div className="arrival-list">{reservations.slice(0, 3).map((item) => <div className="arrival-row" key={item.ref}><span className={`arrival-avatar avatar-${item.color}`}>{item.initials}</span><span className="arrival-guest"><strong>{item.guest}</strong><small>{item.status} · {item.property.split(' ')[0]}</small></span><span className="arrival-state">{item.ref}</span></div>)}</div><button className="panel-footer-link" onClick={() => onSection('Reservations')}>Open arrival manifest <ArrowRight size={14} /></button></section></div>
-    <div className="lower-grid"><section className="panel reservation-panel"><div className="panel-header"><div><span className="eyebrow">LATEST ACTIVITY</span><h2>Recent reservations</h2></div><button className="text-link" onClick={() => onSection('Reservations')}>View all <ArrowRight size={14} /></button></div><ReservationTable reservations={reservations.slice(0, 4)} compact /></section><section className="panel property-panel"><div className="panel-header"><div><span className="eyebrow">YOUR PROPERTIES</span><h2>Property snapshot</h2></div><button className="icon-button" aria-label="Property options"><MoreHorizontal size={19} /></button></div><div className="property-overview"><div className="property-mark">M</div><div><strong>Mori House Kyoto</strong><span><MapPin size={12} /> Kyoto, Japan</span></div><span className="property-status"><i /> Live</span></div><div className="property-stats"><div><strong>82%</strong><span>Occupancy</span></div><div><strong>4.92 <Star size={13} fill="currentColor" /></strong><span>Guest rating</span></div><div><strong>16</strong><span>Rooms</span></div></div><button className="property-manage" onClick={() => onSection('Properties')}>Manage property <ArrowRight size={14} /></button></section></div>
+    <PageHeading
+      eyebrow={todayLabel}
+      title={greetingByRole[role].title}
+      description={greetingByRole[role].subtitle}
+      action={
+        <div style={{ display: 'flex', gap: 8 }}>
+          {role === 'Platform admin' && (
+            <button className="button button-secondary" onClick={() => onSection('Trust & safety')}>
+              <ShieldCheck size={15} /> Controls &amp; Audit
+            </button>
+          )}
+          <button className="button button-primary" onClick={() => onSection('Reservations')}>
+            Reservations <ArrowRight size={15} />
+          </button>
+        </div>
+      }
+    />
+
+    <div className="luxury-ticker">
+      <div className="luxury-ticker-cell">
+        <div className="luxury-ticker-head"><span>Gross booking value</span><WalletCards size={15} /></div>
+        <div className="luxury-ticker-value">{formatMoney(totalGross)}</div>
+        <div className="luxury-ticker-foot"><strong>{activeReservations.length} active</strong> · settled &amp; held</div>
+      </div>
+      <div className="luxury-ticker-cell">
+        <div className="luxury-ticker-head"><span>Reservations</span><CalendarDays size={15} /></div>
+        <div className="luxury-ticker-value">{reservations.length}</div>
+        <div className="luxury-ticker-foot"><strong>{confirmedCount} arriving</strong> · {inHouseCount} in house</div>
+      </div>
+      <div className="luxury-ticker-cell">
+        <div className="luxury-ticker-head"><span>Live properties</span><Hotel size={15} /></div>
+        <div className="luxury-ticker-value">{properties.length}</div>
+        <div className="luxury-ticker-foot"><strong>Active</strong> · Cambodia &amp; Global</div>
+      </div>
+      <div className="luxury-ticker-cell">
+        <div className="luxury-ticker-head"><span>Average booking</span><ArrowUpRight size={15} /></div>
+        <div className="luxury-ticker-value">{formatMoney(avgBooking)}</div>
+        <div className="luxury-ticker-foot"><strong>USD</strong> · incl. taxes &amp; fees</div>
+      </div>
+    </div>
+
+    <div className="overview-grid">
+      <section className="panel revenue-panel">
+        <div className="panel-header">
+          <div>
+            <span className="eyebrow">PORTFOLIO PERFORMANCE</span>
+            <h2>Revenue by property</h2>
+          </div>
+          <button className="text-link" onClick={() => onSection('Properties')}>
+            Manage <ArrowRight size={14} />
+          </button>
+        </div>
+        <div style={{ display: 'grid', gap: 14, marginTop: 12 }}>
+          {properties.map((p) => {
+            const pct = Math.max(4, Math.round((p.gross_cents / maxPropGross) * 100))
+            return (
+              <div key={p.id} style={{ display: 'grid', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 13 }}>
+                  <span>
+                    <strong>{p.name}</strong>{' '}
+                    <small style={{ color: '#78847c' }}>· {p.city}, {p.country}</small>
+                  </span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                    {formatMoney(p.gross_cents / 100)}
+                  </span>
+                </div>
+                <div style={{ height: 6, borderRadius: 999, background: '#f2efe9', overflow: 'hidden' }}>
+                  <div style={{ width: `${pct}%`, height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, #1b4338, #b5945b)' }} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="panel arrivals-panel">
+        <div className="panel-header">
+          <div>
+            <span className="eyebrow">TODAY</span>
+            <h2>Front desk summary</h2>
+          </div>
+          <button className="arrival-arrow" aria-label="Open front desk" onClick={() => onSection('Front desk' as Section)}>
+            <ArrowRight size={16} />
+          </button>
+        </div>
+        <div className="arrival-summary">
+          <div><span className="arrival-number">{String(confirmedCount).padStart(2, '0')}</span><small>Arriving</small></div>
+          <span className="arrival-separator" />
+          <div><span className="arrival-number">{String(inHouseCount).padStart(2, '0')}</span><small>In house</small></div>
+        </div>
+        <div className="arrival-list">
+          {reservations.slice(0, 3).map((item) => (
+            <div className="arrival-row" key={item.ref}>
+              <span className={`arrival-avatar avatar-${item.color}`}>{item.initials}</span>
+              <span className="arrival-guest">
+                <strong>{item.guest}</strong>
+                <small>{item.property} · {item.fpcsStatus === 'REGISTERED' ? 'FPCS OK' : 'FPCS Pending'}</small>
+              </span>
+              <span className="arrival-state">{item.ref}</span>
+            </div>
+          ))}
+        </div>
+        <button className="panel-footer-link" onClick={() => onSection('Reservations')}>
+          View all reservations <ArrowRight size={14} />
+        </button>
+      </section>
+    </div>
+
+    <div className="lower-grid">
+      <section className="panel reservation-panel" style={{ gridColumn: '1 / -1' }}>
+        <div className="panel-header">
+          <div>
+            <span className="eyebrow">LATEST ACTIVITY</span>
+            <h2>Recent reservations</h2>
+          </div>
+          <button className="text-link" onClick={() => onSection('Reservations')}>
+            View all <ArrowRight size={14} />
+          </button>
+        </div>
+        <ReservationTable reservations={reservations.slice(0, 5)} compact />
+      </section>
+    </div>
   </>
 }
 
@@ -196,6 +525,10 @@ function FrontDesk({
   const [chargeDesc, setChargeDesc] = useState('Tuk-Tuk Airport Pickup')
   const [chargeAmount, setChargeAmount] = useState('12')
   const [chargeCat, setChargeCat] = useState('TRANSPORT')
+  const [fpcsTarget, setFpcsTarget] = useState<NonNullable<typeof data>['bookings'][number] | null>(null)
+  const [fpcsNationality, setFpcsNationality] = useState('France')
+  const [fpcsPassport, setFpcsPassport] = useState('8492')
+  const [fpcsRoom, setFpcsRoom] = useState('201')
 
   const loadFrontDesk = useCallback(async () => {
     if (!token) return
@@ -328,9 +661,9 @@ function FrontDesk({
                     {b.fpcs_status !== 'REGISTERED' && (
                       <button
                         className="button button-secondary small-button"
-                        onClick={async () => {
-                          await onUpdateOpsMeta(b.id, { fpcs_status: 'REGISTERED', room_number: b.room_number || '201', housekeeping_status: 'INSPECTED' })
-                          await loadFrontDesk()
+                        onClick={() => {
+                          setFpcsTarget(b)
+                          setFpcsRoom(b.room_number || '201')
                         }}
                       >
                         FPCS
@@ -347,6 +680,56 @@ function FrontDesk({
         </table>
       </div>
     </section>
+
+    {fpcsTarget && (
+      <div className="modal-backdrop" role="presentation" onClick={() => setFpcsTarget(null)}>
+        <section className="booking-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+          <button className="modal-close icon-button" onClick={() => setFpcsTarget(null)} aria-label="Close FPCS"><X size={18} /></button>
+          <span className="eyebrow">GDI CAMBODIA · FPCS REGISTRATION</span>
+          <h2>{fpcsTarget.guest_name}</h2>
+          <p className="modal-intro">{fpcsTarget.reference_code} · {fpcsTarget.hotel_name}</p>
+          <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+            <input
+              value={fpcsNationality}
+              onChange={(e) => setFpcsNationality(e.target.value)}
+              placeholder="Nationality (e.g. France, Cambodia, Japan)"
+              style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }}
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <input
+                value={fpcsPassport}
+                onChange={(e) => setFpcsPassport(e.target.value)}
+                placeholder="Passport last 4"
+                maxLength={8}
+                style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }}
+              />
+              <input
+                value={fpcsRoom}
+                onChange={(e) => setFpcsRoom(e.target.value)}
+                placeholder="Room #"
+                style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }}
+              />
+            </div>
+            <button
+              className="button button-primary"
+              onClick={async () => {
+                await onUpdateOpsMeta(fpcsTarget.id, {
+                  fpcs_status: 'REGISTERED',
+                  room_number: fpcsRoom || '201',
+                  housekeeping_status: 'INSPECTED',
+                  nationality: fpcsNationality,
+                  passport_last4: fpcsPassport,
+                } as { fpcs_status?: string; room_number?: string; housekeeping_status?: string })
+                setFpcsTarget(null)
+                await loadFrontDesk()
+              }}
+            >
+              Confirm FPCS &amp; Assign Room
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
 
     {folioTarget && (
       <div className="modal-backdrop" role="presentation" onClick={() => setFolioTarget(null)}>
@@ -518,14 +901,22 @@ function Reservations({ reservations, onTransition, onUpdateOpsMeta, canManage }
 }
 
 function Inventory({ token }: { token: string | null }) {
+  const [selectedSlug, setSelectedSlug] = useState('angkor-pavilion-siem-reap')
   const [rooms, setRooms] = useState<InventoryRoomRow[]>([])
   const [days, setDays] = useState<InventoryDayRow[]>([])
   const [saving, setSaving] = useState(false)
   const [savedMsg, setSavedMsg] = useState('')
 
+  const hotelOptions = [
+    { slug: 'angkor-pavilion-siem-reap', label: 'Angkor Heritage Boutique · Siem Reap' },
+    { slug: 'grand-angkor-heritage', label: 'Grand Angkor Residence · Siem Reap' },
+    { slug: 'mekong-house-phnom-penh', label: 'Mekong Peninsula Hotel · Phnom Penh' },
+    { slug: 'kampot-river-lodge', label: 'Kampot River Lodge · Kampot' },
+  ]
+
   const loadInventory = useCallback(async () => {
     if (!token) return
-    const res = await fetch('/v1/ops/hotels/mori-house-kyoto/inventory?start_date=2026-12-22&end_date=2026-12-29', {
+    const res = await fetch(`/v1/ops/hotels/${selectedSlug}/inventory?start_date=2026-12-22&end_date=2026-12-29`, {
       headers: { Authorization: `Bearer ${token}` },
     })
     if (res.ok) {
@@ -533,7 +924,7 @@ function Inventory({ token }: { token: string | null }) {
       setRooms(data.rooms)
       setDays(data.days)
     }
-  }, [token])
+  }, [selectedSlug, token])
 
   useEffect(() => {
     loadInventory()
@@ -551,12 +942,22 @@ function Inventory({ token }: { token: string | null }) {
     )
   }
 
+  const toggleBlackout = (roomTypeId: string, stayDate: string) => {
+    setDays((prev) =>
+      prev.map((d) =>
+        d.room_type_id === roomTypeId && d.stay_date === stayDate
+          ? { ...d, is_blackout: d.is_blackout ? 0 : 1 }
+          : d
+      )
+    )
+  }
+
   const saveAll = async () => {
     if (!token) return
     setSaving(true)
     setSavedMsg('')
     try {
-      const res = await fetch('/v1/ops/hotels/mori-house-kyoto/inventory', {
+      const res = await fetch(`/v1/ops/hotels/${selectedSlug}/inventory`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -564,11 +965,12 @@ function Inventory({ token }: { token: string | null }) {
             room_type_id: d.room_type_id,
             stay_date: d.stay_date,
             available_units: d.available_units,
+            is_blackout: Boolean(d.is_blackout),
           })),
         }),
       })
       if (res.ok) {
-        setSavedMsg('Inventory saved & audited')
+        setSavedMsg('Inventory & blackouts saved to PostgreSQL')
       }
     } finally {
       setSaving(false)
@@ -576,7 +978,32 @@ function Inventory({ token }: { token: string | null }) {
   }
 
   return <>
-    <PageHeading eyebrow="ROOMS & RATES" title="Inventory" description="Live org-scoped availability and nightly rates, day by day." action={<button className="button button-primary" disabled={saving} onClick={saveAll}><Check size={16} /> {saving ? 'Saving...' : 'Save changes'}</button>} />
+    <PageHeading
+      eyebrow="ROOMS & RATES"
+      title="Inventory"
+      description="Live org-scoped availability, nightly rates, and blackout dates."
+      action={
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <select
+            aria-label="Select property"
+            value={selectedSlug}
+            onChange={(e) => {
+              setSavedMsg('')
+              setSelectedSlug(e.target.value)
+            }}
+            className="select-button"
+            style={{ height: 38 }}
+          >
+            {hotelOptions.map((h) => (
+              <option key={h.slug} value={h.slug}>{h.label}</option>
+            ))}
+          </select>
+          <button className="button button-primary" disabled={saving} onClick={saveAll}>
+            <Check size={16} /> {saving ? 'Saving...' : 'Save changes'}
+          </button>
+        </div>
+      }
+    />
     {savedMsg && <div className="auth-notice" style={{ marginBottom: 14 }}><Check size={15} /> {savedMsg}</div>}
     <section className="panel inventory-panel">
       <div className="inventory-grid">
@@ -596,13 +1023,28 @@ function Inventory({ token }: { token: string | null }) {
             {uniqueDates.map((dateStr) => {
               const cell = days.find((x) => x.room_type_id === room.id && x.stay_date === dateStr)
               const available = cell?.available_units ?? 0
+              const isBlackout = Boolean(cell?.is_blackout)
               return (
-                <div className={`inventory-cell ${available === 0 ? 'sold-out' : available <= 2 ? 'low-stock' : ''}`} key={`${room.id}-${dateStr}`}>
+                <div className={`inventory-cell ${isBlackout || available === 0 ? 'sold-out' : available <= 2 ? 'low-stock' : ''}`} key={`${room.id}-${dateStr}`}>
                   <div className="stock-control">
                     <button aria-label={`Decrease ${room.name} on ${dateStr}`} onClick={() => adjustUnits(room.id, dateStr, -1)}><Minus size={12} /></button>
-                    <strong>{available}</strong>
+                    <strong>{isBlackout ? 'OFF' : available}</strong>
                     <button aria-label={`Increase ${room.name} on ${dateStr}`} onClick={() => adjustUnits(room.id, dateStr, 1)}><Plus size={12} /></button>
                   </div>
+                  <button
+                    onClick={() => toggleBlackout(room.id, dateStr)}
+                    style={{
+                      marginTop: 4,
+                      fontSize: 10,
+                      border: 0,
+                      background: 'transparent',
+                      color: isBlackout ? '#9e3a30' : '#7a756d',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {isBlackout ? 'Open' : 'Close'}
+                  </button>
                 </div>
               )
             })}
@@ -672,7 +1114,7 @@ function Properties({ token }: { token: string | null }) {
     <div className="property-cards-grid">
       {properties.map((item) => (
         <article className="property-card" key={item.id}>
-          <div className={`property-card-image ${item.country === 'Denmark' ? 'copenhagen-image' : 'kyoto-image'}`}>
+          <div className={`property-card-image ${item.image_key || (item.country === 'Denmark' ? 'aster' : 'mori')}`}>
             <span className="property-live-tag"><i /> {item.status}</span>
           </div>
           <div className="property-card-content">
@@ -713,24 +1155,64 @@ function Properties({ token }: { token: string | null }) {
   </>
 }
 
-function Finance({ token }: { token: string | null }) {
+function Finance({ token, canApprovePayouts }: { token: string | null; canApprovePayouts: boolean }) {
   const [entries, setEntries] = useState<LedgerEntryRow[]>([])
   const [recon, setRecon] = useState<{ balanced: boolean; journalCount: number; pspSucceededCents: number; cashClearingNetCents: number; pspReconciled: boolean } | null>(null)
+  const [batches, setBatches] = useState<{ id: string; org_name: string; payout_account_mask: string | null; total_cents: number; status: string; period_end: string }[]>([])
+  const [payoutMsg, setPayoutMsg] = useState('')
 
-  useEffect(() => {
+  const loadFinance = useCallback(async () => {
     if (!token) return
-    fetch('/v1/finance/reconciliation', { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data) {
-          setEntries(data.entries || [])
-          setRecon(data.reconciliation)
-        }
-      })
+    const [rRecon, rPay] = await Promise.all([
+      fetch('/v1/finance/reconciliation', { headers: { Authorization: `Bearer ${token}` } }),
+      fetch('/v1/finance/payouts', { headers: { Authorization: `Bearer ${token}` } }),
+    ])
+    if (rRecon.ok) {
+      const data = await rRecon.json()
+      setEntries(data.entries || [])
+      setRecon(data.reconciliation)
+    }
+    if (rPay.ok) {
+      const pData = await rPay.json()
+      setBatches(pData.payout_batches || [])
+    }
   }, [token])
 
+  useEffect(() => {
+    loadFinance()
+  }, [loadFinance])
+
+  const settlePayout = async () => {
+    if (!token) return
+    setPayoutMsg('')
+    const res = await fetch('/v1/finance/payouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ org_id: 'org_mori' }),
+    })
+    const data = await res.json()
+    if (res.ok) {
+      setPayoutMsg(`Settled payout batch ${data.batch_id} (${formatMoney(data.total_cents / 100)})`)
+      await loadFinance()
+    } else {
+      setPayoutMsg(data.error || 'No balance available')
+    }
+  }
+
   return <>
-    <PageHeading eyebrow="DOUBLE-ENTRY ACCOUNTING" title="Finance & Reconciliation" description="Every charge, fee, tax, and refund is posted as a balanced DEBIT/CREDIT journal." />
+    <PageHeading
+      eyebrow="DOUBLE-ENTRY ACCOUNTING"
+      title="Finance & Reconciliation"
+      description="Balanced DEBIT/CREDIT journals, Cambodia VAT/Accom. Tax, and hotelier payouts."
+      action={
+        canApprovePayouts ? (
+          <button className="button button-primary" onClick={settlePayout}>
+            <WalletCards size={15} /> Settle Hotel Payout
+          </button>
+        ) : undefined
+      }
+    />
+    {payoutMsg && <div className="auth-notice" style={{ marginBottom: 14 }}><Check size={15} /> {payoutMsg}</div>}
     <div className="finance-cards">
       <div className="finance-card dark-finance">
         <span>PSP CLEARING NET <WalletCards size={18} /></span>
@@ -767,6 +1249,30 @@ function Finance({ token }: { token: string | null }) {
         </table>
       </div>
       <div className="ledger-foot"><ShieldCheck size={15} /> Automated check verifies sum(DEBIT) == sum(CREDIT) per journal and daily PSP reconciliation.</div>
+    </section>
+
+    <section className="panel finance-ledger" style={{ marginTop: 20 }}>
+      <div className="panel-header"><div><span className="eyebrow">SETTLEMENTS</span><h2>Payout batches</h2></div></div>
+      {batches.length === 0 ? (
+        <p style={{ fontSize: 13, color: '#7a756d', padding: '8px 0 4px' }}>No payout batches settled yet. Platform Admin can settle hotel payables above.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="finance-table">
+            <thead><tr><th>BATCH ID</th><th>ORGANIZATION</th><th>ACCOUNT</th><th>STATUS</th><th className="amount-cell">AMOUNT</th></tr></thead>
+            <tbody>
+              {batches.map((b) => (
+                <tr key={b.id}>
+                  <td><small>{b.id}</small></td>
+                  <td><strong>{b.org_name}</strong></td>
+                  <td>{b.payout_account_mask || '•••• 4831'}</td>
+                  <td><span className="finance-status paid"><i />{b.status}</span></td>
+                  <td className="amount-cell"><strong>{formatMoney(b.total_cents / 100)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   </>
 }
@@ -913,15 +1419,19 @@ export default function BookingDashboard({ role = 'Hotel operator', initialActiv
   const [mobileOpen, setMobileOpen] = useState(false)
   const [token, setToken] = useState<string | null>(null)
   const [reservations, setReservations] = useState<Reservation[]>([])
+  const [properties, setProperties] = useState<{ id: string; name: string; city: string; country: string; total_rooms: number; gross_cents: number; active_bookings: number; rating: number }[]>([])
 
   const roleConfig = workspaceRoles[role]
   const allowedSections = roleConfig.sections
   const selectSection = (section: Section) => setActive(allowedSections.includes(section) ? section : allowedSections[0])
 
   const loadBookings = useCallback(async (authToken: string) => {
-    const res = await fetch('/v1/bookings', { headers: { Authorization: `Bearer ${authToken}` } })
-    if (res.ok) {
-      const data = await res.json()
+    const [resB, resP] = await Promise.all([
+      fetch('/v1/bookings', { headers: { Authorization: `Bearer ${authToken}` } }),
+      fetch('/v1/ops/properties', { headers: { Authorization: `Bearer ${authToken}` } }),
+    ])
+    if (resB.ok) {
+      const data = await resB.json()
       const mapped: Reservation[] = (data.bookings || []).map((b: Record<string, unknown>, idx: number) => ({
         id: String(b.id),
         ref: String(b.reference_code),
@@ -939,6 +1449,10 @@ export default function BookingDashboard({ role = 'Hotel operator', initialActiv
         color: avatarColors[idx % avatarColors.length],
       }))
       setReservations(mapped)
+    }
+    if (resP.ok) {
+      const pData = await resP.json()
+      setProperties(pData.properties || [])
     }
   }, [])
 
@@ -980,26 +1494,27 @@ export default function BookingDashboard({ role = 'Hotel operator', initialActiv
     }
   }
 
+  const sidebarCounts = {
+    frontDesk: reservations.filter((r) => r.status === 'CONFIRMED' || r.status === 'CHECKED_IN').length,
+    reservations: reservations.length,
+  }
+
   return <div className={`hotel-app workspace-${roleConfig.tone}`}>
-    <Sidebar active={active} role={role} onSelect={selectSection} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
+    <Sidebar active={active} role={role} onSelect={selectSection} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} counts={sidebarCounts} />
     <div className="hotel-main">
-      <Topbar title={active} role={role} onMenu={() => setMobileOpen(true)} />
+      <Topbar title={active} role={role} onMenu={() => setMobileOpen(true)} onNavigate={selectSection} reservations={reservations} />
       <main className="page-content">
-        <div className="preview-banner">
-          <span className="preview-banner-icon"><Sparkles size={14} /></span>
-          <span><strong>{role} workspace</strong> · Connected to the SRS-THB-2.0-GA ACID booking engine, RBAC guards, and double-entry ledger.</span>
-        </div>
-        {active === 'Overview' && <Overview reservations={reservations} onSection={selectSection} role={role} />}
+        {active === 'Overview' && <Overview reservations={reservations} properties={properties} onSection={selectSection} role={role} />}
         {active === 'Front desk' && <FrontDesk token={token} onTransition={handleTransition} onUpdateOpsMeta={handleUpdateOpsMeta} />}
         {active === 'Reservations' && <Reservations reservations={reservations} onTransition={handleTransition} onUpdateOpsMeta={handleUpdateOpsMeta} canManage={roleConfig.permissions.manageReservations} />}
         {active === 'Customers' && <Customers token={token} />}
         {active === 'Inventory' && <Inventory token={token} />}
         {active === 'Guest app' && <GuestApp />}
         {active === 'Properties' && <Properties token={token} />}
-        {active === 'Finance' && <Finance token={token} />}
+        {active === 'Finance' && <Finance token={token} canApprovePayouts={roleConfig.permissions.approvePayouts} />}
         {active === 'Reviews' && <Reviews token={token} canReply={roleConfig.permissions.replyToReviews} />}
         {active === 'Trust & safety' && <TrustSafety token={token} />}
-        <footer className="app-footer"><span>staywise <i>·</i> SRS-THB-2.0-GA</span><span>Production Booking &amp; Ledger Engine</span></footer>
+        <footer className="app-footer"><span>staywise <i>·</i> Hospitality Operations</span><span>PostgreSQL 19</span></footer>
       </main>
     </div>
   </div>

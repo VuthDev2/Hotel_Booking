@@ -37,6 +37,8 @@ export async function POST(
       fpcs_status?: 'PENDING' | 'REGISTERED' | 'CHECKED_OUT'
       room_number?: string
       housekeeping_status?: 'CLEAN' | 'INSPECTED' | 'DIRTY'
+      nationality?: string
+      passport_last4?: string
     }
     const nextStatus = body.status
     if (nextStatus) {
@@ -70,6 +72,12 @@ export async function POST(
           body.housekeeping_status,
           booking.id,
         ])
+      }
+      if (body.nationality || body.passport_last4) {
+        await tx.query(
+          'UPDATE users SET nationality = COALESCE($1, nationality), passport_last4 = COALESCE($2, passport_last4) WHERE id = $3',
+          [body.nationality ?? null, body.passport_last4 ?? null, booking.user_id]
+        )
       }
       await tx.query(
         `INSERT INTO audit_logs (id, actor_user_id, org_id, action, target_type, target_id, metadata_json, request_id)

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
+  issueRefreshToken,
   issueSessionToken,
   parseStartAppParam,
   resolveOrCreateTelegramUser,
   verifyTelegramInitData,
 } from '@/lib/engine/auth'
+import { getPgPool } from '@/lib/engine/pg'
 
 export async function POST(req: NextRequest) {
   try {
@@ -27,8 +29,9 @@ export async function POST(req: NextRequest) {
       orgId: user.orgId,
       mfaVerified: !user.mfaEnabled,
     })
+    const refreshToken = await issueRefreshToken(getPgPool(), user.userId)
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       token,
       expires_at: new Date(claims.exp * 1000).toISOString(),
       user: {
@@ -40,6 +43,20 @@ export async function POST(req: NextRequest) {
       },
       attribution,
     })
+
+    res.cookies.set('staywise_access', token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 3600,
+    })
+    res.cookies.set('staywise_refresh', refreshToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 14 * 86400,
+    })
+    return res
   } catch {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
   }

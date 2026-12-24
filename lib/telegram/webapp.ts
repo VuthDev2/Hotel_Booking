@@ -80,13 +80,31 @@ export function workspaceRoleToRbac(role: WorkspaceRole): RbacRole {
   }
 }
 
-export async function ensureApiSession(role: WorkspaceRole = 'Guest'): Promise<string> {
+function isTokenFresh(token: string): boolean {
+  try {
+    const parts = token.split('.')
+    if (parts.length < 2) return false
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(base64)) as { exp?: number }
+    if (!payload.exp) return true
+    return payload.exp * 1000 > Date.now() + 30_000
+  } catch {
+    return false
+  }
+}
+
+export async function ensureApiSession(role: WorkspaceRole = 'Guest', forceRefresh = false): Promise<string> {
   const existing = window.localStorage.getItem('staywise-api-token')
   const existingRole = window.localStorage.getItem('staywise-api-role')
   const targetRbac = workspaceRoleToRbac(role)
 
-  if (existing && existingRole === targetRbac) {
+  if (!forceRefresh && existing && existingRole === targetRbac && isTokenFresh(existing)) {
     return existing
+  }
+
+  if (forceRefresh) {
+    window.localStorage.removeItem('staywise-api-token')
+    window.localStorage.removeItem('staywise-api-role')
   }
 
   const tg = getTelegramWebApp()

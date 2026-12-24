@@ -107,7 +107,11 @@ export async function revokeRefreshToken(rawRefreshToken: string): Promise<void>
 }
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SIGNING_SECRET || 'staywise-dev-session-secret-rotate-in-prod'
+  const secret = process.env.SESSION_SIGNING_SECRET
+  if (!secret && process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SIGNING_SECRET must be set in production')
+  }
+  return secret || 'staywise-dev-session-secret-rotate-in-prod'
 }
 
 export function getTelegramBotToken(): string {
@@ -188,6 +192,56 @@ export function verifyTelegramInitData(
     }
   } catch {
     return { valid: false, reason: 'Malformed user JSON in initData' }
+  }
+}
+
+/**
+ * Verifies official Telegram Login Widget callback payload using
+ * secret_key = SHA256(botToken) and HMAC-SHA256(data_check_string, secret_key).
+ */
+export function verifyTelegramWidgetData(
+  payload: Record<string, string | number | undefined>,
+  botToken: string = getTelegramBotToken(),
+  nowSeconds: number = Math.floor(Date.now() / 1000)
+): {
+  valid: boolean
+  reason?: string
+  telegramUser?: { id: number; first_name: string; last_name?: string; username?: string }
+} {
+  const hash = typeof payload.hash === 'string' ? payload.hash : ''
+  const authDate = Number(payload.auth_date)
+  const id = Number(payload.id)
+
+  if (!hash || !Number.isFinite(authDate) || !Number.isFinite(id)) {
+    return { valid: false, reason: 'Missing required Telegram widget fields' }
+  }
+  if (Math.abs(nowSeconds - authDate) > AUTH_DATE_MAX_SKEW_SECONDS) {
+    return { valid: false, reason: 'Telegram widget auth_date expired' }
+  }
+
+  const pairs = Object.entries(payload)
+    .filter(([k, v]) => k !== 'hash' && v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k}=${v}`)
+    .sort()
+
+  const dataCheckString = pairs.join('\n')
+  const secretKey = crypto.createHash('sha256').update(botToken).digest()
+  const computedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex')
+
+  const a = Buffer.from(hash, 'hex')
+  const b = Buffer.from(computedHash, 'hex')
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { valid: false, reason: 'Invalid Telegram widget signature' }
+  }
+
+  return {
+    valid: true,
+    telegramUser: {
+      id,
+      first_name: String(payload.first_name || 'Telegram'),
+      last_name: payload.last_name ? String(payload.last_name) : undefined,
+      username: payload.username ? String(payload.username) : undefined,
+    },
   }
 }
 

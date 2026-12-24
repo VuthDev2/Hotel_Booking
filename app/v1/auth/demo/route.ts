@@ -10,6 +10,9 @@ const ROLE_TO_SEED_USER: Record<RbacRole, string> = {
 }
 
 export async function POST(req: NextRequest) {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_AUTH !== 'true') {
+    return NextResponse.json({ error: 'Demo authentication is disabled in production' }, { status: 403 })
+  }
   try {
     const body = (await req.json()) as { role?: RbacRole; mfaCode?: string }
     const role: RbacRole = body.role && body.role in ROLE_TO_SEED_USER ? body.role : 'GUEST'

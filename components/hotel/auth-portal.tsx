@@ -1,7 +1,7 @@
 'use client'
 
-import { FormEvent, useState } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Headset, Hotel, LockKeyhole, Mail, MessageCircle, ShieldCheck, UserRound } from 'lucide-react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Headset, Hotel, LockKeyhole, Mail, MessageCircle, ShieldCheck, UserRound, X } from 'lucide-react'
 import { workspaceRoleList, type WorkspaceRole } from '@/lib/workspace/roles'
 import { getTelegramWebApp } from '@/lib/telegram/webapp'
 import type { RbacRole } from '@/lib/engine/auth'
@@ -48,6 +48,12 @@ export default function AuthPortal({ onAuthenticated }: { onAuthenticated: (role
   const [password, setPassword] = useState('')
   const [mfaRequired, setMfaRequired] = useState(false)
   const [mfaCode, setMfaCode] = useState('')
+  const [tgModalOpen, setTgModalOpen] = useState(false)
+  const [tgUsername, setTgUsername] = useState('avery_travel')
+  const [tgFirstName, setTgFirstName] = useState('Avery')
+  const [tgId, setTgId] = useState('1001001')
+  const widgetRef = useRef<HTMLDivElement | null>(null)
+  const botUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || ''
 
   const changeMode = (next: AuthMode) => {
     setMode(next)
@@ -145,7 +151,70 @@ export default function AuthPortal({ onAuthenticated }: { onAuthenticated: (role
         setBusy(false)
       }
     }
-    setNotice('Opened outside Telegram: fill your email below or use a test account (e.g. jamie@morihospitality.jp / Staywise2026!).')
+    setTgModalOpen(true)
+  }
+
+  useEffect(() => {
+    if (!tgModalOpen || !botUsername || !widgetRef.current) return
+    const win = window as unknown as { onTelegramAuth?: (u: Record<string, unknown>) => void }
+    win.onTelegramAuth = async (tgUser: Record<string, unknown>) => {
+      setBusy(true)
+      try {
+        const res = await fetch('/v1/auth/telegram-widget', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(tgUser),
+        })
+        const data = await res.json()
+        if (!res.ok) {
+          setError(data.error || 'Telegram widget authentication failed')
+          setTgModalOpen(false)
+          return
+        }
+        setTgModalOpen(false)
+        persistSession(data.token, data.user.role)
+      } finally {
+        setBusy(false)
+      }
+    }
+
+    const container = widgetRef.current
+    container.innerHTML = ''
+    const script = document.createElement('script')
+    script.src = 'https://telegram.org/js/telegram-widget.js?22'
+    script.async = true
+    script.setAttribute('data-telegram-login', botUsername)
+    script.setAttribute('data-size', 'large')
+    script.setAttribute('data-radius', '10')
+    script.setAttribute('data-onauth', 'onTelegramAuth(user)')
+    script.setAttribute('data-request-access', 'write')
+    container.appendChild(script)
+  }, [botUsername, tgModalOpen])
+
+  const submitDevTelegram = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const res = await fetch('/v1/auth/telegram-dev', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          telegram_id: Number(tgId) || 1001001,
+          first_name: tgFirstName,
+          username: tgUsername,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error || 'Telegram connection failed')
+        return
+      }
+      setTgModalOpen(false)
+      persistSession(data.token, data.user.role)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const content = {
@@ -235,7 +304,7 @@ export default function AuthPortal({ onAuthenticated }: { onAuthenticated: (role
             </>
           )}
 
-          {mode === 'sign-in' && (
+          {mode === 'sign-in' && process.env.NODE_ENV !== 'production' && (
             <div className="auth-quick-fill">
               <span className="auth-quick-label"><Headset size={13} /> Demo accounts</span>
               <div className="auth-quick-pills">
@@ -253,6 +322,40 @@ export default function AuthPortal({ onAuthenticated }: { onAuthenticated: (role
         </div>
         <footer className="auth-footer"><span>© 2026 Staywise</span><span><button>Privacy</button><button>Help center</button></span></footer>
       </section>
+
+      {tgModalOpen && (
+        <div className="modal-backdrop" role="presentation" onClick={() => setTgModalOpen(false)}>
+          <section className="booking-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+            <button className="modal-close icon-button" onClick={() => setTgModalOpen(false)} aria-label="Close Telegram modal"><X size={18} /></button>
+            <span className="eyebrow">TELEGRAM AUTHENTICATION</span>
+            <h2 style={{ marginTop: 6, marginBottom: 6 }}>Connect with Telegram</h2>
+            <p style={{ fontSize: 13, color: '#6c7972', marginBottom: 16 }}>
+              {botUsername
+                ? `Sign in securely with @${botUsername} via Telegram.`
+                : 'Test the live HMAC-SHA256 initData verification & PostgreSQL user binding locally, or set NEXT_PUBLIC_TELEGRAM_BOT_USERNAME in .env.local for the live widget.'}
+            </p>
+            {botUsername && <div ref={widgetRef} style={{ display: 'flex', justifyContent: 'center', margin: '12px 0' }} />}
+            <form onSubmit={submitDevTelegram} className="auth-form">
+              <label>
+                <span>Telegram ID</span>
+                <div className="auth-input"><MessageCircle size={16} /><input required value={tgId} onChange={(e) => setTgId(e.target.value)} placeholder="1001001" /></div>
+              </label>
+              <label>
+                <span>First name</span>
+                <div className="auth-input"><UserRound size={16} /><input required value={tgFirstName} onChange={(e) => setTgFirstName(e.target.value)} placeholder="Avery" /></div>
+              </label>
+              <label>
+                <span>Telegram @username</span>
+                <div className="auth-input"><UserRound size={16} /><input value={tgUsername} onChange={(e) => setTgUsername(e.target.value)} placeholder="avery_travel" /></div>
+              </label>
+              <button type="submit" className="telegram-button" disabled={busy}>
+                <MessageCircle size={17} fill="currentColor" />
+                {busy ? 'Verifying HMAC-SHA256...' : 'Connect Telegram Account'}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
     </main>
   )
 }

@@ -9,6 +9,13 @@ import { processPaymentWebhook, signWebhookPayload } from '@/lib/engine/bookings
  * are never exposed to the browser.
  */
 export async function POST(req: NextRequest) {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PAYMENT_SIMULATION !== 'true') {
+    return NextResponse.json(
+      { error: 'Simulated checkout is disabled in production; use verified PSP webhooks' },
+      { status: 403 }
+    )
+  }
+
   const auth = requireAuth(req.headers)
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status })

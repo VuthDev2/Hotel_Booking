@@ -37,11 +37,11 @@ async function runReleaseGates() {
   const validInitData = signTelegramInitData({
     user: { id: 999888, first_name: 'Elena', username: 'elena_tg' },
     auth_date: nowSec,
-    start_param: 'hotel_mori-house-kyoto',
+    start_param: 'hotel_angkor-pavilion-siem-reap',
   })
   const v1 = verifyTelegramInitData(validInitData, undefined, nowSec)
   assert.equal(v1.valid, true)
-  assert.equal(parseStartAppParam(v1.startParam)?.value, 'mori-house-kyoto')
+  assert.equal(parseStartAppParam(v1.startParam)?.value, 'angkor-pavilion-siem-reap')
 
   const forged = validInitData.replace('Elena', 'Mallory')
   assert.equal(verifyTelegramInitData(forged, undefined, nowSec).valid, false)
@@ -66,14 +66,14 @@ async function runReleaseGates() {
   console.log('2. Testing Gate: Concurrency (20 parallel PG FOR UPDATE holds for last room -> 1x 201, 19x 409)...')
   await pool.query(
     `UPDATE room_inventory_days SET available_units = 1
-     WHERE room_type_id = 'rm_river_still' AND stay_date IN ('2026-12-26', '2026-12-27')`
+     WHERE room_type_id = 'rm_kampot_bungalow' AND stay_date IN ('2026-12-26', '2026-12-27')`
   )
 
   const holdResults = await Promise.all(
     Array.from({ length: 20 }, (_, idx) =>
       createAtomicHold({
         userId: 'usr_guest_avery',
-        roomTypeId: 'rm_river_still',
+        roomTypeId: 'rm_kampot_bungalow',
         checkIn: '2026-12-26',
         checkOut: '2026-12-28',
         guests: 2,
@@ -88,7 +88,7 @@ async function runReleaseGates() {
 
   const remainingRes = await pool.query<{ available_units: number }>(
     `SELECT available_units FROM room_inventory_days
-     WHERE room_type_id = 'rm_river_still' AND stay_date = '2026-12-26'`
+     WHERE room_type_id = 'rm_kampot_bungalow' AND stay_date = '2026-12-26'`
   )
   assert.equal(remainingRes.rows[0]?.available_units, 0, 'Zero oversells')
 
@@ -101,7 +101,7 @@ async function runReleaseGates() {
 
   const restoredRes = await pool.query<{ available_units: number }>(
     `SELECT available_units FROM room_inventory_days
-     WHERE room_type_id = 'rm_river_still' AND stay_date = '2026-12-26'`
+     WHERE room_type_id = 'rm_kampot_bungalow' AND stay_date = '2026-12-26'`
   )
   assert.equal(restoredRes.rows[0]?.available_units, 1, 'Inventory restored on expiry')
 
@@ -117,7 +117,7 @@ async function runReleaseGates() {
   console.log('4. Testing Gate: Idempotency & Webhook Deduplication...')
   const freshHold = await createAtomicHold({
     userId: 'usr_guest_avery',
-    roomTypeId: 'rm_river_still',
+    roomTypeId: 'rm_kampot_bungalow',
     checkIn: '2026-12-26',
     checkOut: '2026-12-28',
     guests: 2,
@@ -127,7 +127,7 @@ async function runReleaseGates() {
 
   const replayHold = await createAtomicHold({
     userId: 'usr_guest_avery',
-    roomTypeId: 'rm_river_still',
+    roomTypeId: 'rm_kampot_bungalow',
     checkIn: '2026-12-26',
     checkOut: '2026-12-28',
     guests: 2,
@@ -141,7 +141,7 @@ async function runReleaseGates() {
 
   const conflictHold = await createAtomicHold({
     userId: 'usr_guest_avery',
-    roomTypeId: 'rm_river_still',
+    roomTypeId: 'rm_kampot_bungalow',
     checkIn: '2026-12-26',
     checkOut: '2026-12-29',
     guests: 2,
