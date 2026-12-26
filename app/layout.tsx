@@ -3,11 +3,12 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Staywise — Hotel Operations',
-  description: 'A thoughtful booking and property operations workspace for independent hotels.',
+  title: 'Romdoul Hotel — Siem Reap · Cambodia',
+  description: 'A thoughtful booking and property operations workspace for Romdoul Hotel.',
   icons: {
-    icon: '/icon.svg',
-    shortcut: '/icon.svg',
+    icon: '/images/romdoul-emblem.png',
+    shortcut: '/images/romdoul-emblem.png',
+    apple: '/images/romdoul-emblem.png',
   },
 }
 

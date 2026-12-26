@@ -225,16 +225,35 @@ export default function AuthPortal({ onAuthenticated }: { onAuthenticated: (role
 
   return (
     <main className="auth-shell">
-      <section className="auth-aside" aria-label="Staywise introduction">
+      <section className="auth-aside" aria-label="Romdoul Hotel introduction">
+        <div className="auth-aside-photo" aria-hidden="true" />
         <div className="auth-aside-inner">
-          <div className="auth-brand"><span className="auth-brand-mark"><Hotel size={19} /></span><strong>staywise<span>.</span></strong></div>
-          <div className="auth-aside-copy"><span className="auth-kicker"><i /> HOTEL OPERATIONS, REIMAGINED</span><h1>A better stay<br />starts behind<br />the scenes.</h1><p>Designed for thoughtful independent hotels and the people who make every stay memorable.</p></div>
-          <div className="auth-quote"><div className="quote-stars">★★★★★</div><p>“Staywise gives our team more time for the details guests actually remember.”</p><div><span className="quote-avatar">MA</span><span><strong>Mina Arai</strong><small>General Manager, Mori House</small></span></div></div>
+          <div className="auth-brand auth-brand-hero">
+            <img src="/images/romdoul-logo-light.png" alt="Romdoul Hotel — Siem Reap · Cambodia" />
+          </div>
+          <div className="auth-aside-copy">
+            <span className="auth-kicker"><i /> HOSPITALITY WORKSPACE</span>
+            <h1>A better stay<br />starts behind<br />the scenes.</h1>
+            <p>A calm workspace for rooms, arrivals, direct bookings, and the details guests remember most.</p>
+          </div>
+          <div className="auth-quote">
+            <div className="quote-stars" aria-label="5 out of 5 stars">★★★★★</div>
+            <p>“Everything our team needs for rooms, arrivals, and guest care — in one calm place.”</p>
+            <div>
+              <span className="quote-avatar">RH</span>
+              <span><strong>Romdoul Hospitality</strong><small>Siem Reap · Cambodia</small></span>
+            </div>
+          </div>
         </div>
-        <div className="auth-orb auth-orb-one" /><div className="auth-orb auth-orb-two" />
+        <div className="auth-orb auth-orb-one" aria-hidden="true" />
       </section>
       <section className="auth-content">
-        <div className="auth-mobile-brand"><span className="auth-brand-mark"><Hotel size={17} /></span><strong>staywise<span>.</span></strong></div>
+        <div className="auth-mobile-brand">
+          <span className="auth-brand-mark romdoul-logo-tile">
+            <img src="/images/romdoul-emblem.png" alt="Romdoul Hotel emblem" />
+          </span>
+          <strong>Romdoul<span>.</span></strong>
+        </div>
         <div className="auth-card">
           {mode === 'forgot-password' && <button className="auth-back" onClick={() => changeMode('sign-in')}><ArrowLeft size={15} /> Back to sign in</button>}
           <span className="auth-eyebrow">{content.eyebrow}</span><h2>{content.title}</h2><p className="auth-description">{content.description}</p>
@@ -316,25 +335,25 @@ export default function AuthPortal({ onAuthenticated }: { onAuthenticated: (role
             </div>
           )}
 
-          {mode === 'sign-in' && <p className="auth-switch">New to Staywise? <button onClick={() => changeMode('sign-up')}>Create an account</button></p>}
+          {mode === 'sign-in' && <p className="auth-switch">New to Romdoul Hotel? <button onClick={() => changeMode('sign-up')}>Create an account</button></p>}
           {mode === 'sign-up' && <p className="auth-switch">Already have an account? <button onClick={() => changeMode('sign-in')}>Sign in</button></p>}
-          {mode === 'sign-in' && <div className="auth-security"><ShieldCheck size={14} />Protected by scrypt hashing, HttpOnly sessions &amp; org-scoped RBAC.</div>}
+          {mode === 'sign-in' && <div className="auth-security"><ShieldCheck size={14} /><span>Encrypted sessions · Role-based access</span></div>}
         </div>
-        <footer className="auth-footer"><span>© 2026 Staywise</span><span><button>Privacy</button><button>Help center</button></span></footer>
+        <footer className="auth-footer"><span>© 2026 Romdoul Hotel · Siem Reap</span><span><button>Privacy</button><button>Help center</button></span></footer>
       </section>
 
       {tgModalOpen && (
         <div className="modal-backdrop" role="presentation" onClick={() => setTgModalOpen(false)}>
-          <section className="booking-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+          <section className="booking-modal auth-tg-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close icon-button" onClick={() => setTgModalOpen(false)} aria-label="Close Telegram modal"><X size={18} /></button>
             <span className="eyebrow">TELEGRAM AUTHENTICATION</span>
-            <h2 style={{ marginTop: 6, marginBottom: 6 }}>Connect with Telegram</h2>
-            <p style={{ fontSize: 13, color: '#6c7972', marginBottom: 16 }}>
+            <h2 className="auth-tg-title">Connect with Telegram</h2>
+            <p className="auth-tg-desc">
               {botUsername
                 ? `Sign in securely with @${botUsername} via Telegram.`
                 : 'Test the live HMAC-SHA256 initData verification & PostgreSQL user binding locally, or set NEXT_PUBLIC_TELEGRAM_BOT_USERNAME in .env.local for the live widget.'}
             </p>
-            {botUsername && <div ref={widgetRef} style={{ display: 'flex', justifyContent: 'center', margin: '12px 0' }} />}
+            {botUsername && <div ref={widgetRef} className="auth-tg-widget" />}
             <form onSubmit={submitDevTelegram} className="auth-form">
               <label>
                 <span>Telegram ID</span>

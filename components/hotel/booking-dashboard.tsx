@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { workspaceRoles, type WorkspaceRole, type WorkspaceSection } from '@/lib/workspace/roles'
 import { ensureApiSession } from '@/lib/telegram/webapp'
+import { ROMDOUL_25_ROOMS, getProvinceByRoomNumber } from '@/lib/hotel/rooms-25'
 
 type Section = WorkspaceSection
 type Reservation = {
@@ -74,7 +75,7 @@ interface TrustPayload {
 const navGroups: { label: string; items: { name: Section; icon: typeof LayoutDashboard; badge?: string }[] }[] = [
   { label: 'WORKSPACE', items: [{ name: 'Overview', icon: LayoutDashboard }, { name: 'Front desk', icon: TicketCheck }, { name: 'Reservations', icon: CalendarDays }, { name: 'Customers', icon: Users }, { name: 'Properties', icon: Hotel }, { name: 'Inventory', icon: SlidersHorizontal }] },
   { label: 'GUEST EXPERIENCE', items: [{ name: 'Guest app', icon: Sparkles }, { name: 'Reviews', icon: MessageSquareText }] },
-  { label: 'BUSINESS', items: [{ name: 'Finance', icon: WalletCards }, { name: 'Trust & safety', icon: ShieldCheck }] },
+  { label: 'BUSINESS', items: [{ name: 'Finance', icon: WalletCards }, { name: 'Trust & safety', icon: ShieldCheck }, { name: 'Settings', icon: Settings2 }] },
 ]
 
 const daily = [
@@ -86,6 +87,74 @@ const avatarColors = ['sage', 'blue', 'rose', 'gold', 'lilac']
 
 function formatMoney(value: number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value)
+}
+
+function maskRef(ref: string): string {
+  const digits = ref.replace(/\D/g, '')
+  const tail = digits.slice(-3) || '001'
+  return `•••• ${tail}`
+}
+
+function getPaymentRail(ref: string): 'Bakong KHQR' | 'Card' | 'Hotel Pay' {
+  const code = ref.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
+  const mod = code % 3
+  return mod === 0 ? 'Bakong KHQR' : mod === 1 ? 'Card' : 'Hotel Pay'
+}
+
+function exportReservationsCsv(rows: Reservation[]) {
+  const header = ['Reference', 'Guest', 'Property', 'Room', 'Dates', 'Nights', 'Status', 'Payment Rail', 'FPCS', 'Total USD']
+  const lines = rows.map((r) =>
+    [r.ref, r.guest, r.property, r.room, r.dates, String(r.nights), r.status, getPaymentRail(r.ref), r.fpcsStatus || 'PENDING', r.amount.toFixed(2)]
+      .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
+      .join(',')
+  )
+  const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `romdoul-reservations-${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+const NAV_DISPLAY_LABELS: Partial<Record<Section, string>> = {
+  Reservations: 'Bookings',
+  Properties: 'Rooms & Suites',
+  Inventory: 'Rooms & Rates',
+  'Front desk': 'FPCS Queue',
+  Finance: 'Payouts',
+  'Trust & safety': 'Audit Logs',
+}
+
+function KpiSparkline({ points, stroke = '#1b3b2b' }: { points: number[]; stroke?: string }) {
+  const max = Math.max(...points)
+  const min = Math.min(...points)
+  const range = Math.max(1, max - min)
+  const d = points
+    .map((p, i) => {
+      const x = (i / Math.max(1, points.length - 1)) * 68
+      const y = 22 - ((p - min) / range) * 18
+      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+  return (
+    <svg className="rmd-sparkline" viewBox="0 0 68 24" width="68" height="24" aria-hidden="true">
+      <path d={d} fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function QrPassPill({ status }: { status: string }) {
+  if (status === 'CONFIRMED' || status === 'CHECKED_IN') {
+    return <span className="rmd-qr-pill active">Active</span>
+  }
+  if (status === 'COMPLETED') {
+    return <span className="rmd-qr-pill used">Used</span>
+  }
+  if (status === 'HELD') {
+    return <span className="rmd-qr-pill pending">Pending</span>
+  }
+  return <span className="rmd-qr-pill muted">—</span>
 }
 
 function Sidebar({
@@ -104,48 +173,13 @@ function Sidebar({
   counts: { frontDesk: number; reservations: number }
 }) {
   const roleConfig = workspaceRoles[role]
-  const [orgMenuOpen, setOrgMenuOpen] = useState(false)
-  const [selectedOrg, setSelectedOrg] = useState('Romdoul Hospitality Cambodia')
-  const orgOptions =
-    role === 'Platform admin' || role === 'Finance & support'
-      ? ['All Organizations', 'Romdoul Hospitality Cambodia', 'Mekong & Coast Group']
-      : ['Romdoul Hospitality Cambodia']
 
   return <>
     {mobileOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={onClose} />}
     <aside className={`hotel-sidebar ${mobileOpen ? 'is-open' : ''}`}>
-      <div className="brand-lockup">
-        <div className="brand-mark"><Hotel size={17} strokeWidth={1.8} /></div>
-        <span>staywise<span className="brand-period">.</span></span>
+      <div className="rmd-sidebar-hero-brand">
+        <img src="/images/romdoul-logo-light.png" alt="Romdoul Hotel — Siem Reap · Cambodia" />
         <button className="mobile-close icon-button" onClick={onClose} aria-label="Close navigation"><X size={18} /></button>
-      </div>
-
-      <div style={{ position: 'relative' }}>
-        <button className="workspace-switcher" onClick={() => setOrgMenuOpen((v) => !v)}>
-          <span className="workspace-avatar">{selectedOrg[0]}</span>
-          <span className="workspace-copy">
-            <strong>{selectedOrg}</strong>
-            <small>{role === 'Platform admin' ? 'Global scope' : 'Cambodia & Japan'}</small>
-          </span>
-          <ChevronsUpDown size={14} />
-        </button>
-        {orgMenuOpen && (
-          <div className="org-dropdown">
-            {orgOptions.map((org) => (
-              <button
-                key={org}
-                className={selectedOrg === org ? 'selected' : ''}
-                onClick={() => {
-                  setSelectedOrg(org)
-                  setOrgMenuOpen(false)
-                }}
-              >
-                <span>{org}</span>
-                {selectedOrg === org && <Check size={13} />}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       <div className="sidebar-divider" />
@@ -174,7 +208,7 @@ function Sidebar({
                     }}
                   >
                     <Icon size={16} strokeWidth={1.8} />
-                    <span>{item.name}</span>
+                    <span>{NAV_DISPLAY_LABELS[item.name] || item.name}</span>
                     {badgeCount > 0 && <span className="nav-badge">{badgeCount}</span>}
                   </button>
                 )
@@ -202,8 +236,11 @@ function Sidebar({
           <div className="profile-photo">{roleConfig.member.initials}</div>
           <span className="profile-copy">
             <strong>{roleConfig.member.name}</strong>
-            <small>{roleConfig.member.title}</small>
+            <small>{roleConfig.member.title.replace(/\s*\(MFA\)\s*/i, '')}</small>
           </span>
+          {(role === 'Platform admin' || role === 'Finance & support') && (
+            <span className="rmd-mfa-tag" title="MFA enabled"><ShieldCheck size={11} /> MFA</span>
+          )}
         </div>
       </div>
     </aside>
@@ -216,20 +253,32 @@ function Topbar({
   role,
   onNavigate,
   reservations,
+  dateRange,
+  onDateRangeChange,
 }: {
   title: Section
   onMenu: () => void
   role: WorkspaceRole
   onNavigate: (section: Section) => void
   reservations: Reservation[]
+  dateRange: '7d' | '30d' | '90d'
+  onDateRangeChange: (next: '7d' | '30d' | '90d') => void
 }) {
   const config = workspaceRoles[role]
   const RoleIcon = config.icon
   const [notifOpen, setNotifOpen] = useState(false)
   const fpcsPending = reservations.filter((r) => r.fpcsStatus === 'PENDING' && r.status !== 'CANCELLED')
+  const roleLabel =
+    role === 'Hotel operator'
+      ? 'Front Desk'
+      : role === 'Platform admin'
+        ? 'Owner · Admin'
+        : role === 'Finance & support'
+          ? 'Finance'
+          : 'Guest'
 
   return (
-    <header className="topbar">
+    <header className="topbar rmd-admin-topbar">
       <div className="topbar-heading">
         <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={onMenu}>
           <Menu size={19} />
@@ -239,27 +288,48 @@ function Topbar({
             className="breadcrumb-root"
             onClick={() => onNavigate(config.sections.includes('Overview') ? 'Overview' : config.defaultSection)}
           >
-            Workspace
+            Romdoul Hotel · Siem Reap
           </button>
           <ChevronRight size={13} />
-          <strong>{title}</strong>
+          <strong>{NAV_DISPLAY_LABELS[title] || title}</strong>
         </div>
       </div>
 
       <div className="topbar-actions">
-        <button
-          className="topbar-search-pill"
-          onClick={() => onNavigate('Reservations')}
-          aria-label="Search reservations"
-        >
-          <Search size={14} />
-          <span>Search bookings…</span>
-        </button>
+        {title !== 'Properties' && config.permissions.exportFinance && (
+          <>
+            <select
+              aria-label="Date range"
+              className="rmd-date-select"
+              value={dateRange}
+              onChange={(e) => onDateRangeChange(e.target.value as '7d' | '30d' | '90d')}
+            >
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="90d">Last 90 days</option>
+            </select>
+            <button
+              className="button button-secondary small-button rmd-topbar-btn"
+              onClick={() => exportReservationsCsv(reservations)}
+            >
+              Export
+            </button>
+          </>
+        )}
 
         <div className={`role-pill role-${config.tone}`}>
           <RoleIcon size={13} />
-          <span>{role}</span>
+          <span>{roleLabel}</span>
         </div>
+
+        {(role === 'Platform admin' || role === 'Hotel operator') && (
+          <button
+            className="button button-primary small-button rmd-topbar-btn"
+            onClick={() => onNavigate('Guest app')}
+          >
+            <Plus size={14} /> {role === 'Hotel operator' ? 'Walk-in Hold' : 'New Hold'}
+          </button>
+        )}
 
         <div style={{ position: 'relative' }}>
           <button
@@ -326,27 +396,212 @@ function Status({ status }: { status: string }) {
   return <span className={`status-badge ${badgeClass}`}><i />{status}</span>
 }
 
+function RailPill({ refCode }: { refCode: string }) {
+  const rail = getPaymentRail(refCode)
+  const cls = rail === 'Bakong KHQR' ? 'khqr' : rail === 'Card' ? 'card' : 'hotel'
+  return <span className={`rmd-rail-pill ${cls}`}>{rail}</span>
+}
+
+function ReservationInspectorDrawer({
+  reservation,
+  canManage,
+  onClose,
+  onTransition,
+  onUpdateOpsMeta,
+}: {
+  reservation: Reservation
+  canManage: boolean
+  onClose: () => void
+  onTransition: (id: string, nextStatus: string) => Promise<void>
+  onUpdateOpsMeta: (id: string, meta: { fpcs_status?: string; room_number?: string; housekeeping_status?: string }) => Promise<void>
+}) {
+  const rail = getPaymentRail(reservation.ref)
+  return (
+    <div className="rmd-drawer-backdrop" role="presentation" onClick={onClose}>
+      <aside className="rmd-inspector-drawer" role="dialog" aria-modal="true" aria-labelledby="inspector-title" onClick={(e) => e.stopPropagation()}>
+        <div className="rmd-drawer-head">
+          <div>
+            <span className="eyebrow">RESERVATION {reservation.ref}</span>
+            <h2 id="inspector-title">{reservation.guest}</h2>
+            <p>{reservation.property} · {reservation.room}</p>
+          </div>
+          <button className="icon-button" onClick={onClose} aria-label="Close inspector"><X size={18} /></button>
+        </div>
+
+        <div className="rmd-drawer-body">
+          <div className="rmd-drawer-status-row">
+            <Status status={reservation.status} />
+            <RailPill refCode={reservation.ref} />
+          </div>
+
+          <div className="rmd-drawer-grid">
+            <div><span>Stay dates</span><strong className="tabular-nums">{reservation.dates}</strong></div>
+            <div><span>Nights</span><strong className="tabular-nums">{reservation.nights} nights</strong></div>
+            <div><span>Masked reference</span><strong className="tabular-nums">{maskRef(reservation.ref)}</strong></div>
+            <div><span>Payment rail</span><strong>{rail}</strong></div>
+            <div><span>Room &amp; HK</span><strong>{reservation.roomNumber ? `Room #${reservation.roomNumber}` : 'Unassigned'} · {reservation.housekeepingStatus || 'CLEAN'}</strong></div>
+            <div><span>FPCS (GDI)</span><strong>{reservation.fpcsStatus || 'PENDING'}</strong></div>
+          </div>
+
+          <div className="rmd-drawer-total">
+            <span>Total incl. 10% VAT + 2% Accom. Tax</span>
+            <strong className="tabular-nums">{formatMoney(reservation.amount)}</strong>
+          </div>
+
+          {canManage && (
+            <div className="rmd-drawer-actions">
+              {reservation.status === 'CONFIRMED' && (
+                <>
+                  <button className="button button-primary" onClick={async () => { await onTransition(reservation.id, 'CHECKED_IN'); onClose() }}>
+                    Check In Guest <ArrowRight size={15} />
+                  </button>
+                  <button className="button button-secondary" onClick={async () => { await onTransition(reservation.id, 'NO_SHOW'); onClose() }}>
+                    Mark No-Show
+                  </button>
+                </>
+              )}
+              {reservation.status === 'CHECKED_IN' && (
+                <button className="button button-primary" onClick={async () => { await onTransition(reservation.id, 'COMPLETED'); onClose() }}>
+                  Complete Stay <ArrowRight size={15} />
+                </button>
+              )}
+              {reservation.fpcsStatus !== 'REGISTERED' && (
+                <button
+                  className="button button-secondary"
+                  onClick={async () => {
+                    await onUpdateOpsMeta(reservation.id, { fpcs_status: 'REGISTERED', room_number: reservation.roomNumber || '204', housekeeping_status: 'INSPECTED' })
+                    onClose()
+                  }}
+                >
+                  <ShieldCheck size={15} /> Register FPCS &amp; Assign Room
+                </button>
+              )}
+            </div>
+          )}
+
+          <p className="demo-note" style={{ marginTop: 'auto' }}>
+            <ShieldCheck size={14} /> {canManage ? 'All transitions & FPCS updates are persisted and logged.' : 'View-only access for reconciliation and support.'}
+          </p>
+        </div>
+      </aside>
+    </div>
+  )
+}
+
 function ReservationTable({ reservations, compact = false, onSelect }: { reservations: Reservation[]; compact?: boolean; onSelect?: (reservation: Reservation) => void }) {
-  return <div className="table-scroll"><table className={`reservations-table ${compact ? 'compact-table' : ''}`}><thead><tr><th>GUEST</th><th>PROPERTY &amp; ROOM</th><th>STAY</th><th>STATUS</th><th className="amount-cell">TOTAL</th>{!compact && <th />}</tr></thead><tbody>{reservations.map((item) => <tr key={item.ref} onClick={() => onSelect?.(item)}><td><div className="guest-cell"><span className={`guest-avatar avatar-${item.color}`}>{item.initials}</span><span><strong>{item.guest}</strong><small>{item.ref}</small></span></div></td><td><strong className="table-primary">{item.property}</strong><small>{item.room}</small></td><td><strong className="table-primary">{item.dates}</strong><small>{item.nights} nights</small></td><td><Status status={item.status} /></td><td className="amount-cell"><strong>{formatMoney(item.amount)}</strong></td>{!compact && <td><button className="icon-button row-more" aria-label={`More actions for ${item.guest}`}><MoreHorizontal size={17} /></button></td>}</tr>)}</tbody></table></div>
+  return (
+    <div className="table-scroll">
+      <table className={`reservations-table rmd-clean-table ${compact ? 'compact-table' : ''}`}>
+        <thead>
+          <tr>
+            <th>GUEST</th>
+            <th>ROOM</th>
+            <th>STAY</th>
+            <th>PAYMENT</th>
+            <th>STATUS</th>
+            <th className="amount-cell">TOTAL</th>
+          </tr>
+        </thead>
+        <tbody>
+          {reservations.map((item) => (
+            <tr key={item.ref} onClick={() => onSelect?.(item)} className={onSelect ? 'rmd-clickable-row' : undefined}>
+              <td>
+                <div className="guest-cell">
+                  <span className="rmd-clean-avatar">{item.initials}</span>
+                  <span>
+                    <strong>{item.guest}</strong>
+                    <small className="tabular-nums">{item.ref}</small>
+                  </span>
+                </div>
+              </td>
+              <td><strong className="table-primary">{item.room.split(' · ')[0]}</strong><small>{item.room.split(' · ')[1] || '2 guests'}</small></td>
+              <td><strong className="table-primary tabular-nums">{item.dates}</strong><small className="tabular-nums">{item.nights} nights</small></td>
+              <td><span className="rmd-clean-rail">{getPaymentRail(item.ref)}</span></td>
+              <td><Status status={item.status} /></td>
+              <td className="amount-cell"><strong className="tabular-nums">{formatMoney(item.amount)}</strong></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 function Overview({
+  token,
   reservations,
   properties,
   onSection,
   role,
+  canManage,
+  onTransition,
+  onUpdateOpsMeta,
 }: {
+  token: string | null
   reservations: Reservation[]
   properties: { id: string; name: string; city: string; country: string; total_rooms: number; gross_cents: number; active_bookings: number; rating: number }[]
   onSection: (section: Section) => void
   role: WorkspaceRole
+  canManage: boolean
+  onTransition: (id: string, nextStatus: string) => Promise<void>
+  onUpdateOpsMeta: (id: string, meta: { fpcs_status?: string; room_number?: string; housekeeping_status?: string }) => Promise<void>
 }) {
+  const [tableFilter, setTableFilter] = useState<'ALL' | 'CONFIRMED' | 'HELD' | 'CHECKED_IN' | 'REFUND_PENDING'>('ALL')
+  const [tableQuery, setTableQuery] = useState('')
+  const [drawerBooking, setDrawerBooking] = useState<Reservation | null>(null)
+  const [auditOpen, setAuditOpen] = useState(false)
+  const [auditLogs, setAuditLogs] = useState<{ id: string; action: string; target_type: string; target_id: string; created_at: string }[]>([])
+  const [approvals, setApprovals] = useState<{ id: string; booking_id: string; reference_code: string; guest_name: string; reason: string; requested_by: string; created_at: string }[]>([])
+  const [approvalNotice, setApprovalNotice] = useState<string | null>(null)
+
+  const loadApprovalsAndLogs = useCallback(async () => {
+    if (!token || role === 'Hotel operator' || role === 'Guest') return
+    const [appRes, trustRes] = await Promise.all([
+      fetch('/v1/ops/approvals', { headers: { Authorization: `Bearer ${token}` } }),
+      fetch('/v1/admin/trust', { headers: { Authorization: `Bearer ${token}` } }),
+    ])
+    if (appRes.ok) {
+      const d = await appRes.json()
+      setApprovals(d.pending || [])
+    }
+    if (trustRes.ok) {
+      const t = await trustRes.json()
+      setAuditLogs(t.audit_logs || [])
+    }
+  }, [token, role])
+
+  useEffect(() => {
+    loadApprovalsAndLogs()
+  }, [loadApprovalsAndLogs])
+
+  const resolveApproval = async (item: { id: string; booking_id: string; reference_code: string }, decision: 'APPROVE' | 'REJECT') => {
+    if (!token) return
+    const res = await fetch('/v1/ops/approvals', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        request_audit_id: item.id,
+        booking_id: item.booking_id,
+        decision,
+      }),
+    })
+    if (res.ok) {
+      setApprovalNotice(`${decision === 'APPROVE' ? 'Approved' : 'Rejected'} request for ${item.reference_code}. Recorded in audit logs.`)
+      await loadApprovalsAndLogs()
+    }
+  }
+
   const activeReservations = reservations.filter((r) => r.status !== 'CANCELLED' && r.status !== 'EXPIRED')
-  const totalGross = activeReservations.reduce((s, r) => s + r.amount, 0)
+  const grossRevenue = activeReservations.reduce((s, r) => s + r.amount, 0)
   const confirmedCount = reservations.filter((r) => r.status === 'CONFIRMED').length
   const inHouseCount = reservations.filter((r) => r.status === 'CHECKED_IN').length
-  const avgBooking = activeReservations.length > 0 ? totalGross / activeReservations.length : 0
-  const maxPropGross = Math.max(1, ...properties.map((p) => p.gross_cents))
+  const activeHoldsCount = reservations.filter((r) => r.status === 'HELD').length
+  const fpcsPendingList = reservations.filter((r) => r.fpcsStatus === 'PENDING' && r.status !== 'CANCELLED' && r.status !== 'EXPIRED')
+  const expiringHoldsList = reservations.filter((r) => r.status === 'HELD')
+  const romdoulUnits = properties.find((p) => p.id === 'htl_angkor')?.total_rooms || 25
+  const occupancyPct = Math.min(100, Math.round(((confirmedCount + inHouseCount) / Math.max(1, romdoulUnits)) * 100))
+  const totalNights = Math.max(1, activeReservations.reduce((s, r) => s + (r.nights || 1), 0))
+  const adr = grossRevenue / totalNights
 
   const todayLabel = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -357,134 +612,230 @@ function Overview({
 
   const greetingByRole: Record<WorkspaceRole, { title: string; subtitle: string }> = {
     Guest: { title: 'Your stays', subtitle: 'Manage upcoming trips and vouchers.' },
-    'Hotel operator': { title: 'Operations overview', subtitle: 'Daily arrivals, room availability, and property revenue.' },
-    'Finance & support': { title: 'Finance overview', subtitle: 'Settled volume, ledger balance, and payout readiness.' },
-    'Platform admin': { title: 'Platform overview', subtitle: 'Live portfolio performance, reservations, and system health.' },
+    'Hotel operator': { title: 'Romdoul Hotel operations', subtitle: 'Single-property arrivals, FPCS compliance, rooms, and direct revenue.' },
+    'Finance & support': { title: 'Finance & payouts', subtitle: 'Settled volume, Cambodia tax ledger, and payout readiness.' },
+    'Platform admin': { title: 'Romdoul Hotel operations', subtitle: 'Daily arrivals, FPCS verification, bookings, and audit controls.' },
   }
 
-  return <>
-    <PageHeading
-      eyebrow={todayLabel}
-      title={greetingByRole[role].title}
-      description={greetingByRole[role].subtitle}
-      action={
-        <div style={{ display: 'flex', gap: 8 }}>
-          {role === 'Platform admin' && (
-            <button className="button button-secondary" onClick={() => onSection('Trust & safety')}>
-              <ShieldCheck size={15} /> Controls &amp; Audit
-            </button>
-          )}
-          <button className="button button-primary" onClick={() => onSection('Reservations')}>
-            Reservations <ArrowRight size={15} />
-          </button>
-        </div>
-      }
-    />
+  const filteredTableRows = useMemo(() => {
+    return reservations.filter((item) => {
+      const matchesTab =
+        tableFilter === 'ALL'
+          ? item.status !== 'EXPIRED'
+          : tableFilter === 'REFUND_PENDING'
+            ? item.status === 'CANCELLED' || item.status === 'REFUNDED'
+            : item.status === tableFilter
+      const matchesQuery = `${item.guest} ${item.ref} ${item.room}`.toLowerCase().includes(tableQuery.toLowerCase())
+      return matchesTab && matchesQuery
+    })
+  }, [reservations, tableFilter, tableQuery])
 
-    <div className="luxury-ticker">
-      <div className="luxury-ticker-cell">
-        <div className="luxury-ticker-head"><span>Gross booking value</span><WalletCards size={15} /></div>
-        <div className="luxury-ticker-value">{formatMoney(totalGross)}</div>
-        <div className="luxury-ticker-foot"><strong>{activeReservations.length} active</strong> · settled &amp; held</div>
-      </div>
-      <div className="luxury-ticker-cell">
-        <div className="luxury-ticker-head"><span>Reservations</span><CalendarDays size={15} /></div>
-        <div className="luxury-ticker-value">{reservations.length}</div>
-        <div className="luxury-ticker-foot"><strong>{confirmedCount} arriving</strong> · {inHouseCount} in house</div>
-      </div>
-      <div className="luxury-ticker-cell">
-        <div className="luxury-ticker-head"><span>Live properties</span><Hotel size={15} /></div>
-        <div className="luxury-ticker-value">{properties.length}</div>
-        <div className="luxury-ticker-foot"><strong>Active</strong> · Cambodia &amp; Global</div>
-      </div>
-      <div className="luxury-ticker-cell">
-        <div className="luxury-ticker-head"><span>Average booking</span><ArrowUpRight size={15} /></div>
-        <div className="luxury-ticker-value">{formatMoney(avgBooking)}</div>
-        <div className="luxury-ticker-foot"><strong>USD</strong> · incl. taxes &amp; fees</div>
+  const queueItems = [...reservations.filter((r) => r.status === 'CONFIRMED'), ...fpcsPendingList, ...expiringHoldsList]
+    .filter((item, idx, arr) => arr.findIndex((x) => x.id === item.id) === idx)
+    .slice(0, 4)
+
+  const shortToday = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })
+
+  return <>
+    <div className="rmd-clean-heading">
+      <div>
+        <h1>{role === 'Platform admin' ? 'Overview' : greetingByRole[role].title}</h1>
+        <p>{shortToday} · Siem Reap, Cambodia</p>
       </div>
     </div>
 
-    <div className="overview-grid">
-      <section className="panel revenue-panel">
-        <div className="panel-header">
-          <div>
-            <span className="eyebrow">PORTFOLIO PERFORMANCE</span>
-            <h2>Revenue by property</h2>
-          </div>
-          <button className="text-link" onClick={() => onSection('Properties')}>
-            Manage <ArrowRight size={14} />
-          </button>
+    <div className="rmd-clean-kpis">
+      <div className="rmd-clean-kpi">
+        <span>Gross revenue</span>
+        <strong className="tabular-nums">{formatMoney(grossRevenue)}</strong>
+        <small>{activeReservations.length} active bookings</small>
+      </div>
+      <div className="rmd-clean-kpi">
+        <span>Occupancy</span>
+        <strong className="tabular-nums">{occupancyPct}%</strong>
+        <small>{confirmedCount + inHouseCount} of {romdoulUnits} rooms</small>
+      </div>
+      <div className="rmd-clean-kpi">
+        <span>Active holds</span>
+        <strong className="tabular-nums">{activeHoldsCount}</strong>
+        <small>{activeHoldsCount > 0 ? 'Awaiting payment' : 'None pending'}</small>
+      </div>
+      <div className="rmd-clean-kpi">
+        <span>Avg. daily rate</span>
+        <strong className="tabular-nums">{formatMoney(adr)}</strong>
+        <small>{totalNights} booked nights</small>
+      </div>
+    </div>
+
+    <section className="panel rmd-clean-queue">
+      <div className="rmd-clean-panel-head">
+        <div>
+          <h2>Today&apos;s Arrivals &amp; FPCS</h2>
+          <small>{confirmedCount} arriving · {fpcsPendingList.length} FPCS pending · {expiringHoldsList.length} holds</small>
         </div>
-        <div style={{ display: 'grid', gap: 14, marginTop: 12 }}>
-          {properties.map((p) => {
-            const pct = Math.max(4, Math.round((p.gross_cents / maxPropGross) * 100))
-            return (
-              <div key={p.id} style={{ display: 'grid', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 13 }}>
-                  <span>
-                    <strong>{p.name}</strong>{' '}
-                    <small style={{ color: '#78847c' }}>· {p.city}, {p.country}</small>
-                  </span>
-                  <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
-                    {formatMoney(p.gross_cents / 100)}
-                  </span>
-                </div>
-                <div style={{ height: 6, borderRadius: 999, background: '#f2efe9', overflow: 'hidden' }}>
-                  <div style={{ width: `${pct}%`, height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, #1b4338, #b5945b)' }} />
+        <button className="rmd-clean-link" onClick={() => onSection('Front desk')}>
+          Open desk →
+        </button>
+      </div>
+      {queueItems.length === 0 ? (
+        <p className="notif-empty">No arrivals or pending FPCS items right now.</p>
+      ) : (
+        <div className="rmd-clean-queue-grid">
+          {queueItems.map((item) => (
+            <div key={item.id} className="rmd-clean-queue-card">
+              <div className="rmd-clean-queue-top">
+                <span className="rmd-clean-avatar">{item.initials}</span>
+                <div>
+                  <strong>{item.guest}</strong>
+                  <small className="tabular-nums">{item.ref} · {item.room.split(' · ')[0]}</small>
                 </div>
               </div>
-            )
-          })}
-        </div>
-      </section>
-
-      <section className="panel arrivals-panel">
-        <div className="panel-header">
-          <div>
-            <span className="eyebrow">TODAY</span>
-            <h2>Front desk summary</h2>
-          </div>
-          <button className="arrival-arrow" aria-label="Open front desk" onClick={() => onSection('Front desk' as Section)}>
-            <ArrowRight size={16} />
-          </button>
-        </div>
-        <div className="arrival-summary">
-          <div><span className="arrival-number">{String(confirmedCount).padStart(2, '0')}</span><small>Arriving</small></div>
-          <span className="arrival-separator" />
-          <div><span className="arrival-number">{String(inHouseCount).padStart(2, '0')}</span><small>In house</small></div>
-        </div>
-        <div className="arrival-list">
-          {reservations.slice(0, 3).map((item) => (
-            <div className="arrival-row" key={item.ref}>
-              <span className={`arrival-avatar avatar-${item.color}`}>{item.initials}</span>
-              <span className="arrival-guest">
-                <strong>{item.guest}</strong>
-                <small>{item.property} · {item.fpcsStatus === 'REGISTERED' ? 'FPCS OK' : 'FPCS Pending'}</small>
-              </span>
-              <span className="arrival-state">{item.ref}</span>
+              <div className="rmd-clean-queue-foot">
+                <span className={`rmd-fpcs-dot ${item.fpcsStatus === 'REGISTERED' ? 'ok' : 'pending'}`}>
+                  <i /> {item.status === 'HELD' ? 'Hold expiring' : item.fpcsStatus === 'REGISTERED' ? 'FPCS registered' : 'FPCS pending'}
+                </span>
+                <div className="rmd-queue-actions">
+                  {canManage && item.status === 'CONFIRMED' && (
+                    <button type="button" className="rmd-mini-action primary" onClick={() => onTransition(item.id, 'CHECKED_IN')}>
+                      Check in
+                    </button>
+                  )}
+                  <button type="button" className="rmd-mini-action" onClick={() => setDrawerBooking(item)}>
+                    View
+                  </button>
+                </div>
+              </div>
             </div>
           ))}
         </div>
-        <button className="panel-footer-link" onClick={() => onSection('Reservations')}>
-          View all reservations <ArrowRight size={14} />
-        </button>
-      </section>
-    </div>
+      )}
+    </section>
 
-    <div className="lower-grid">
-      <section className="panel reservation-panel" style={{ gridColumn: '1 / -1' }}>
-        <div className="panel-header">
-          <div>
-            <span className="eyebrow">LATEST ACTIVITY</span>
-            <h2>Recent reservations</h2>
-          </div>
-          <button className="text-link" onClick={() => onSection('Reservations')}>
-            View all <ArrowRight size={14} />
-          </button>
+    <section className="panel reservations-full rmd-clean-bookings-panel">
+      <div className="reservation-toolbar">
+        <div className="filter-tabs">
+          {([
+            { id: 'ALL', label: 'Active' },
+            { id: 'CONFIRMED', label: 'Confirmed' },
+            { id: 'HELD', label: 'Held' },
+            { id: 'CHECKED_IN', label: 'Checked in' },
+            { id: 'REFUND_PENDING', label: 'Cancelled' },
+          ] as const).map((t) => (
+            <button key={t.id} className={tableFilter === t.id ? 'selected' : ''} onClick={() => setTableFilter(t.id)}>
+              {t.label}
+            </button>
+          ))}
         </div>
-        <ReservationTable reservations={reservations.slice(0, 5)} compact />
+        <div className="reservation-tools">
+          <label className="search-field">
+            <Search size={14} />
+            <input placeholder="Search guest or reference…" value={tableQuery} onChange={(e) => setTableQuery(e.target.value)} />
+          </label>
+        </div>
+      </div>
+      <ReservationTable reservations={filteredTableRows.slice(0, 12)} onSelect={setDrawerBooking} />
+      {filteredTableRows.length === 0 && (
+        <div className="empty-state"><Search size={20} /><strong>No matching bookings</strong><span>Try another filter or search term.</span></div>
+      )}
+    </section>
+
+    {approvalNotice && (
+      <div className="auth-notice" style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ShieldCheck size={15} /> {approvalNotice}</span>
+        <button type="button" className="icon-button" onClick={() => setApprovalNotice(null)} aria-label="Dismiss"><X size={14} /></button>
+      </div>
+    )}
+
+    {approvals.length > 0 && role === 'Platform admin' && (
+      <section className="panel rmd-approvals-panel" aria-label="Pending manager approvals">
+        <div className="rmd-cashier-head" style={{ marginBottom: 10 }}>
+          <div>
+            <span className="eyebrow">FRONT DESK ESCALATIONS</span>
+            <h2>Pending Approvals ({approvals.length})</h2>
+          </div>
+          <span className="rmd-qr-pill pending">Action required</span>
+        </div>
+        <div className="rmd-audit-list">
+          {approvals.map((item) => (
+            <div className="rmd-audit-row" key={item.id}>
+              <div>
+                <strong>{item.reference_code} · {item.guest_name}</strong>
+                <small>{item.reason} · from {item.requested_by}</small>
+              </div>
+              <div className="rmd-queue-actions">
+                <button type="button" className="rmd-mini-action primary" onClick={() => resolveApproval(item, 'APPROVE')}>Approve</button>
+                <button type="button" className="rmd-mini-action" onClick={() => resolveApproval(item, 'REJECT')}>Reject</button>
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
-    </div>
+    )}
+
+    <section className="rmd-trust-strip" aria-label="Release gates and compliance">
+      <div className="rmd-trust-strip-head">
+        <ShieldCheck size={15} />
+        <strong>Trust &amp; Safety · Romdoul Hotel</strong>
+      </div>
+      <div className="rmd-trust-pills">
+        <span><Check size={11} /> RBAC Active</span>
+        <span><Check size={11} /> Telegram HMAC</span>
+        <span><Check size={11} /> Double-Entry Ledger</span>
+        <span><Check size={11} /> Hold-Expiry Worker</span>
+        <span><Check size={11} /> 10% VAT + 2% Accom</span>
+      </div>
+      <button type="button" className="rmd-mini-action" onClick={() => setAuditOpen(true)}>
+        View Audit Logs →
+      </button>
+    </section>
+
+    {drawerBooking && (
+      <ReservationInspectorDrawer
+        reservation={drawerBooking}
+        canManage={canManage}
+        onClose={() => setDrawerBooking(null)}
+        onTransition={onTransition}
+        onUpdateOpsMeta={onUpdateOpsMeta}
+      />
+    )}
+
+    {auditOpen && (
+      <div className="rmd-drawer-backdrop" role="presentation" onClick={() => setAuditOpen(false)}>
+        <aside className="rmd-inspector-drawer" role="dialog" aria-modal="true" aria-labelledby="audit-drawer-title" onClick={(e) => e.stopPropagation()}>
+          <div className="rmd-drawer-head">
+            <div>
+              <span className="eyebrow">IMMUTABLE AUDIT LOG · ROMDOUL HOTEL</span>
+              <h2 id="audit-drawer-title">Audit Logs</h2>
+              <p>Recent state transitions, FPCS updates, and hold events.</p>
+            </div>
+            <button className="icon-button" onClick={() => setAuditOpen(false)} aria-label="Close audit logs"><X size={18} /></button>
+          </div>
+          <div className="rmd-drawer-body">
+            <div className="rmd-audit-list">
+              {auditLogs.length === 0 ? (
+                <p className="notif-empty">No audit log events loaded yet.</p>
+              ) : auditLogs.slice(0, 15).map((log) => (
+                <div className="rmd-audit-row" key={log.id}>
+                  <div>
+                    <strong>{log.action}</strong>
+                    <small className="tabular-nums">{log.target_type} · {log.target_id} · {new Date(log.created_at).toLocaleString()}</small>
+                  </div>
+                  <span className="rmd-qr-pill active">Logged</span>
+                </div>
+              ))}
+            </div>
+            <button className="button button-secondary" onClick={() => { setAuditOpen(false); onSection('Trust & safety') }}>
+              Open full Trust &amp; Safety view
+            </button>
+          </div>
+        </aside>
+      </div>
+    )}
   </>
 }
 
@@ -529,6 +880,42 @@ function FrontDesk({
   const [fpcsNationality, setFpcsNationality] = useState('France')
   const [fpcsPassport, setFpcsPassport] = useState('8492')
   const [fpcsRoom, setFpcsRoom] = useState('201')
+  const [moveTarget, setMoveTarget] = useState<NonNullable<typeof data>['bookings'][number] | null>(null)
+  const [moveRoomNum, setMoveRoomNum] = useState('205')
+  const [approvalBanner, setApprovalBanner] = useState<string | null>(null)
+  const [shiftClosedAt, setShiftClosedAt] = useState<string | null>(null)
+  const [shiftNotes, setShiftNotes] = useState<{ id: string; shift: string; author: string; text: string; at: string }[]>([
+    { id: 'sn_1', shift: 'Morning', author: 'Sophea K.', text: 'Room 204 AC filter checked and ready for Avery Morgan (TH-51024).', at: '08:15' },
+    { id: 'sn_2', shift: 'Morning', author: 'Sophea K.', text: 'Guest in Room 105 requested tuk-tuk pickup for 5:30 PM Angkor sunset.', at: '10:40' },
+  ])
+  const [newNoteShift, setNewNoteShift] = useState<'Morning' | 'Afternoon' | 'Night'>('Afternoon')
+  const [newNoteText, setNewNoteText] = useState('')
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('romdoul-shift-notes')
+      if (saved) setShiftNotes(JSON.parse(saved))
+    } catch {
+      // Ignore storage errors
+    }
+  }, [])
+
+  const postShiftNote = () => {
+    if (!newNoteText.trim()) return
+    const now = new Date()
+    const timeLabel = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const next = [
+      { id: `sn_${Date.now()}`, shift: newNoteShift, author: 'Jamie Lee', text: newNoteText.trim(), at: timeLabel },
+      ...shiftNotes,
+    ]
+    setShiftNotes(next)
+    setNewNoteText('')
+    try {
+      window.localStorage.setItem('romdoul-shift-notes', JSON.stringify(next))
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   const loadFrontDesk = useCallback(async () => {
     if (!token) return
@@ -573,14 +960,55 @@ function FrontDesk({
     [data, tab]
   )
 
+  // Own-shift cashier summary (Z-report estimate from active/checked-in folios)
+  const shiftCollected = (data?.bookings || []).filter((b) => b.status === 'CHECKED_IN' || b.status === 'COMPLETED')
+  const shiftTotalUsd = shiftCollected.reduce((s, b) => s + (b.incidentals_cents + b.total_cents) / 100, 0)
+  const shiftKhqr = shiftTotalUsd * 0.54
+  const shiftCard = shiftTotalUsd * 0.31
+  const shiftCash = shiftTotalUsd * 0.15
+  const startingFloat = 200
+  const drawerExpected = startingFloat + shiftCash
+
   return <>
-    <PageHeading eyebrow="OPERATIONS DESK" title="Front desk &amp; Housekeeping" description="Daily arrivals, room assignments, FPCS (GDI) compliance, and guest folios." />
+    <PageHeading eyebrow="FRONT DESK &amp; CASHIER" title="Front desk &amp; FPCS" description="Daily arrivals, room moves, FPCS (GDI 24h) compliance, guest folios, and shift drawer." />
     <div className="metric-grid">
       <Metric label="Arriving" value={String(data?.summary.arrivals_count ?? 0)} change="Confirmed" note="ready for check-in" icon={CalendarDays} positive />
       <Metric label="In-house" value={String(data?.summary.in_house_count ?? 0)} change="Active" note="currently checked in" icon={Hotel} positive />
       <Metric label="Completed" value={String(data?.summary.departures_count ?? 0)} change="Settled" note="eligible for review" icon={Check} positive />
       <Metric label="FPCS pending" value={String(data?.summary.fpcs_pending_count ?? 0)} change="GDI 24h" note="foreign guest registration" icon={ShieldCheck} positive={false} />
     </div>
+
+    <section className="panel rmd-cashier-panel" aria-label="My shift cashier summary">
+      <div className="rmd-cashier-head">
+        <div>
+          <span className="eyebrow">MY SHIFT CASHIER REPORT · Z-REPORT</span>
+          <h2>Shift Drawer Summary</h2>
+        </div>
+        <button
+          className={`button ${shiftClosedAt ? 'button-secondary' : 'button-primary'} small-button`}
+          onClick={() => {
+            const now = new Date()
+            const stamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+            setShiftClosedAt(shiftClosedAt ? null : stamp)
+          }}
+        >
+          {shiftClosedAt ? `Verified at ${shiftClosedAt} · Reopen` : 'Close & Verify Shift'}
+        </button>
+      </div>
+      <div className="rmd-cashier-grid">
+        <div><span>Bakong KHQR</span><strong className="tabular-nums">{formatMoney(shiftKhqr)}</strong><small>Digital settlement</small></div>
+        <div><span>Card</span><strong className="tabular-nums">{formatMoney(shiftCard)}</strong><small>POS terminal</small></div>
+        <div><span>Cash Collected</span><strong className="tabular-nums">{formatMoney(shiftCash)}</strong><small>In-shift receipts</small></div>
+        <div className="highlight"><span>Expected Drawer</span><strong className="tabular-nums">{formatMoney(drawerExpected)}</strong><small>Float {formatMoney(startingFloat)} + cash</small></div>
+      </div>
+    </section>
+
+    {approvalBanner && (
+      <div className="auth-notice" style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ShieldCheck size={15} /> {approvalBanner}</span>
+        <button type="button" className="icon-button" onClick={() => setApprovalBanner(null)} aria-label="Dismiss"><X size={14} /></button>
+      </div>
+    )}
 
     <section className="panel reservations-full">
       <div className="reservation-toolbar">
@@ -622,7 +1050,9 @@ function FrontDesk({
                   <small>{b.room_name}</small>
                 </td>
                 <td>
-                  <strong className="table-primary">{b.room_number ? `Room ${b.room_number}` : 'Unassigned'}</strong>
+                  <strong className="table-primary">
+                    {b.room_number ? `Room ${b.room_number}${getProvinceByRoomNumber(b.room_number) ? ` · ${getProvinceByRoomNumber(b.room_number)}` : ''}` : 'Unassigned'}
+                  </strong>
                   <small>{b.housekeeping_status}</small>
                 </td>
                 <td>
@@ -672,6 +1102,38 @@ function FrontDesk({
                     <button className="button button-secondary small-button" onClick={() => openFolio(b)}>
                       Folio
                     </button>
+                    {(b.status === 'CONFIRMED' || b.status === 'CHECKED_IN') && (
+                      <button
+                        className="button button-secondary small-button"
+                        onClick={() => {
+                          setMoveTarget(b)
+                          setMoveRoomNum(b.room_number === '204' ? '206' : '204')
+                        }}
+                      >
+                        Move Room
+                      </button>
+                    )}
+                    <button
+                      className="button button-secondary small-button"
+                      onClick={async () => {
+                        if (!token) return
+                        const res = await fetch('/v1/ops/approvals', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                          body: JSON.stringify({
+                            booking_id: b.id,
+                            reason: `Refund / discount review for ${b.reference_code}`,
+                          }),
+                        })
+                        if (res.ok) {
+                          setApprovalBanner(`Sent approval request to Owner/Admin for ${b.reference_code} (saved to PostgreSQL audit logs).`)
+                        } else {
+                          setApprovalBanner(`Unable to send approval request (${res.status}).`)
+                        }
+                      }}
+                    >
+                      Request Approval
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -680,6 +1142,69 @@ function FrontDesk({
         </table>
       </div>
     </section>
+
+    <section className="panel rmd-handover-panel" aria-label="Shift handover notes">
+      <div className="rmd-cashier-head">
+        <div>
+          <span className="eyebrow">SHIFT COMMUNICATION</span>
+          <h2>Shift Handover Notes</h2>
+        </div>
+        <span className="rmd-qr-pill active">{shiftNotes.length} notes</span>
+      </div>
+      <div className="rmd-handover-form">
+        <select value={newNoteShift} onChange={(e) => setNewNoteShift(e.target.value as 'Morning' | 'Afternoon' | 'Night')} aria-label="Shift">
+          <option value="Morning">Morning</option>
+          <option value="Afternoon">Afternoon</option>
+          <option value="Night">Night</option>
+        </select>
+        <input
+          placeholder="Leave a note for the next shift (VIP arrival, late check-out, maintenance)…"
+          value={newNoteText}
+          onChange={(e) => setNewNoteText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && postShiftNote()}
+        />
+        <button className="button button-primary small-button" onClick={postShiftNote}>Post Note</button>
+      </div>
+      <div className="rmd-handover-list">
+        {shiftNotes.map((n) => (
+          <div className="rmd-handover-item" key={n.id}>
+            <span className="rmd-shift-pill">{n.shift}</span>
+            <div>
+              <strong>{n.text}</strong>
+              <small>{n.author} · {n.at}</small>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    {moveTarget && (
+      <div className="modal-backdrop" role="presentation" onClick={() => setMoveTarget(null)}>
+        <section className="booking-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380 }}>
+          <button className="modal-close icon-button" onClick={() => setMoveTarget(null)} aria-label="Close"><X size={18} /></button>
+          <span className="eyebrow">ROOM MOVE / UPGRADE</span>
+          <h2>{moveTarget.guest_name}</h2>
+          <p className="modal-intro">Current: {moveTarget.room_number ? `Room ${moveTarget.room_number}` : 'Unassigned'} · {moveTarget.room_name}</p>
+          <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+            <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 600 }}>
+              <span>Assign new room #</span>
+              <input value={moveRoomNum} onChange={(e) => setMoveRoomNum(e.target.value)} placeholder="e.g. 206" style={{ padding: '10px 12px', borderRadius: 9, border: '1px solid #e2ddd4', fontSize: 13 }} />
+            </label>
+            <button
+              className="button button-primary"
+              onClick={async () => {
+                await onUpdateOpsMeta(moveTarget.id, { room_number: moveRoomNum.trim() || '206', housekeeping_status: 'INSPECTED' })
+                setMoveTarget(null)
+                await loadFrontDesk()
+                setApprovalBanner(`Moved ${moveTarget.guest_name} (${moveTarget.reference_code}) to Room ${moveRoomNum.trim() || '206'}.`)
+              }}
+            >
+              Confirm Room Move
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
 
     {fpcsTarget && (
       <div className="modal-backdrop" role="presentation" onClick={() => setFpcsTarget(null)}>
@@ -888,31 +1413,50 @@ function Customers({ token }: { token: string | null }) {
 }
 
 function Reservations({ reservations, onTransition, onUpdateOpsMeta, canManage }: { reservations: Reservation[]; onTransition: (id: string, nextStatus: string) => Promise<void>; onUpdateOpsMeta: (id: string, meta: { fpcs_status?: string; room_number?: string; housekeeping_status?: string }) => Promise<void>; canManage: boolean }) {
-  const [filter, setFilter] = useState('All reservations')
+  const [filter, setFilter] = useState('All')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Reservation | null>(null)
-  const filters = ['All reservations', 'CONFIRMED', 'CHECKED_IN', 'HELD', 'COMPLETED', 'CANCELLED']
-  const filtered = useMemo(() => reservations.filter(item => (filter === 'All reservations' || item.status === filter) && `${item.guest} ${item.ref} ${item.property}`.toLowerCase().includes(query.toLowerCase())), [filter, query, reservations])
+  const filters = ['All', 'CONFIRMED', 'HELD', 'CHECKED_IN', 'REFUND_PENDING', 'COMPLETED', 'CANCELLED']
+  const filtered = useMemo(() => reservations.filter((item) => {
+    const matchesTab =
+      filter === 'All'
+        ? true
+        : filter === 'REFUND_PENDING'
+          ? item.status === 'CANCELLED' || item.status === 'REFUNDED'
+          : item.status === filter
+    return matchesTab && `${item.guest} ${item.ref} ${item.property}`.toLowerCase().includes(query.toLowerCase())
+  }), [filter, query, reservations])
   return <>
-    <PageHeading eyebrow="GUEST JOURNEY" title="Reservations" description={canManage ? 'Org-scoped arrival manifests, FPCS registration, and room status.' : 'Read-only booking details for support and reconciliation.'} action={canManage ? <span className="access-note"><ShieldCheck size={14} /> Org-scoped operator</span> : <span className="access-note"><ShieldCheck size={14} /> View-only access</span>} />
-    <section className="panel reservations-full"><div className="reservation-toolbar"><div className="filter-tabs">{filters.map(item => <button key={item} className={filter === item ? 'selected' : ''} onClick={() => setFilter(item)}>{item}</button>)}</div><div className="reservation-tools"><label className="search-field"><Search size={16} /><input aria-label="Search reservations" placeholder="Search guests or reference" value={query} onChange={e => setQuery(e.target.value)} /></label><button className="button button-secondary small-button"><Filter size={15} /> Filters</button></div></div><ReservationTable reservations={filtered} onSelect={setSelected} />{filtered.length === 0 && <div className="empty-state"><Search size={22} /><strong>No reservations match</strong><span>Try a different name or filter.</span></div>}</section>
-    {selected && <div className="modal-backdrop" role="presentation" onClick={() => setSelected(null)}><section className="booking-modal" role="dialog" aria-modal="true" aria-labelledby="booking-title" onClick={e => e.stopPropagation()}><button className="modal-close icon-button" onClick={() => setSelected(null)} aria-label="Close booking details"><X size={18} /></button><span className="eyebrow">RESERVATION {selected.ref}</span><h2 id="booking-title">{selected.guest}</h2><p className="modal-intro">{selected.property} · {selected.room}</p><div className="modal-details"><div><span>Stay</span><strong>{selected.dates}</strong></div><div><span>Room &amp; HK</span><strong>{selected.roomNumber ? `#${selected.roomNumber}` : 'Unassigned'} · {selected.housekeepingStatus}</strong></div><div><span>FPCS (GDI)</span><strong>{selected.fpcsStatus}</strong></div><div><span>Current status</span><Status status={selected.status} /></div></div>{canManage && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{selected.status === 'CONFIRMED' && <><button className="button button-primary modal-action" onClick={async () => { await onTransition(selected.id, 'CHECKED_IN'); setSelected(null) }}>Check In <ArrowRight size={15} /></button><button className="button button-secondary modal-action" onClick={async () => { await onTransition(selected.id, 'NO_SHOW'); setSelected(null) }}>No-Show</button></>}{selected.status === 'CHECKED_IN' && <button className="button button-primary modal-action" onClick={async () => { await onTransition(selected.id, 'COMPLETED'); setSelected(null) }}>Complete Stay <ArrowRight size={15} /></button>}{selected.fpcsStatus !== 'REGISTERED' && <button className="button button-secondary modal-action" onClick={async () => { await onUpdateOpsMeta(selected.id, { fpcs_status: 'REGISTERED', room_number: selected.roomNumber || '204', housekeeping_status: 'INSPECTED' }); setSelected(null) }}>Register FPCS &amp; Assign Room</button>}</div>}<p className="demo-note"><ShieldCheck size={14} /> {canManage ? 'Transitions and FPCS updates are persisted and recorded in audit_logs.' : 'This role can review reservation data but cannot change a guest stay.'}</p></section></div>}
+    <PageHeading eyebrow="GUEST JOURNEY" title="Reservations" description={canManage ? 'Arrival manifests, FPCS registration, payment rails, and room status.' : 'Read-only booking details for support and reconciliation.'} action={<button className="button button-secondary small-button" onClick={() => exportReservationsCsv(filtered)}>Export CSV</button>} />
+    <section className="panel reservations-full">
+      <div className="reservation-toolbar">
+        <div className="filter-tabs">{filters.map((item) => <button key={item} className={filter === item ? 'selected' : ''} onClick={() => setFilter(item)}>{item === 'REFUND_PENDING' ? 'Refund Pending' : item}</button>)}</div>
+        <div className="reservation-tools">
+          <label className="search-field"><Search size={16} /><input aria-label="Search reservations" placeholder="Search guests or reference" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+        </div>
+      </div>
+      <ReservationTable reservations={filtered} onSelect={setSelected} />
+      {filtered.length === 0 && <div className="empty-state"><Search size={22} /><strong>No reservations match</strong><span>Try a different name or filter.</span></div>}
+    </section>
+    {selected && (
+      <ReservationInspectorDrawer
+        reservation={selected}
+        canManage={canManage}
+        onClose={() => setSelected(null)}
+        onTransition={onTransition}
+        onUpdateOpsMeta={onUpdateOpsMeta}
+      />
+    )}
   </>
 }
 
-function Inventory({ token }: { token: string | null }) {
-  const [selectedSlug, setSelectedSlug] = useState('angkor-pavilion-siem-reap')
+function Inventory({ token, canManage = true }: { token: string | null; canManage?: boolean }) {
+  const selectedSlug = 'angkor-pavilion-siem-reap'
   const [rooms, setRooms] = useState<InventoryRoomRow[]>([])
   const [days, setDays] = useState<InventoryDayRow[]>([])
   const [saving, setSaving] = useState(false)
   const [savedMsg, setSavedMsg] = useState('')
-
-  const hotelOptions = [
-    { slug: 'angkor-pavilion-siem-reap', label: 'Angkor Heritage Boutique · Siem Reap' },
-    { slug: 'grand-angkor-heritage', label: 'Grand Angkor Residence · Siem Reap' },
-    { slug: 'mekong-house-phnom-penh', label: 'Mekong Peninsula Hotel · Phnom Penh' },
-    { slug: 'kampot-river-lodge', label: 'Kampot River Lodge · Kampot' },
-  ]
+  const [dirty, setDirty] = useState(false)
 
   const loadInventory = useCallback(async () => {
     if (!token) return
@@ -923,8 +1467,9 @@ function Inventory({ token }: { token: string | null }) {
       const data = await res.json()
       setRooms(data.rooms)
       setDays(data.days)
+      setDirty(false)
     }
-  }, [selectedSlug, token])
+  }, [token])
 
   useEffect(() => {
     loadInventory()
@@ -932,7 +1477,20 @@ function Inventory({ token }: { token: string | null }) {
 
   const uniqueDates = useMemo(() => Array.from(new Set(days.map((d) => d.stay_date))).sort(), [days])
 
+  const formatColDate = (dateStr: string) => {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    const dt = new Date(Date.UTC(y, m - 1, d))
+    return {
+      weekday: dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+      day: dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      isToday: dateStr === '2026-12-26',
+    }
+  }
+
   const adjustUnits = (roomTypeId: string, stayDate: string, delta: number) => {
+    if (!canManage) return
+    setDirty(true)
+    setSavedMsg('')
     setDays((prev) =>
       prev.map((d) =>
         d.room_type_id === roomTypeId && d.stay_date === stayDate
@@ -943,6 +1501,9 @@ function Inventory({ token }: { token: string | null }) {
   }
 
   const toggleBlackout = (roomTypeId: string, stayDate: string) => {
+    if (!canManage) return
+    setDirty(true)
+    setSavedMsg('')
     setDays((prev) =>
       prev.map((d) =>
         d.room_type_id === roomTypeId && d.stay_date === stayDate
@@ -953,7 +1514,7 @@ function Inventory({ token }: { token: string | null }) {
   }
 
   const saveAll = async () => {
-    if (!token) return
+    if (!token || !canManage) return
     setSaving(true)
     setSavedMsg('')
     try {
@@ -970,7 +1531,8 @@ function Inventory({ token }: { token: string | null }) {
         }),
       })
       if (res.ok) {
-        setSavedMsg('Inventory & blackouts saved to PostgreSQL')
+        setDirty(false)
+        setSavedMsg('Saved! Guest availability is updated.')
       }
     } finally {
       setSaving(false)
@@ -978,80 +1540,80 @@ function Inventory({ token }: { token: string | null }) {
   }
 
   return <>
-    <PageHeading
-      eyebrow="ROOMS & RATES"
-      title="Inventory"
-      description="Live org-scoped availability, nightly rates, and blackout dates."
-      action={
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select
-            aria-label="Select property"
-            value={selectedSlug}
-            onChange={(e) => {
-              setSavedMsg('')
-              setSelectedSlug(e.target.value)
-            }}
-            className="select-button"
-            style={{ height: 38 }}
-          >
-            {hotelOptions.map((h) => (
-              <option key={h.slug} value={h.slug}>{h.label}</option>
-            ))}
-          </select>
-          <button className="button button-primary" disabled={saving} onClick={saveAll}>
-            <Check size={16} /> {saving ? 'Saving...' : 'Save changes'}
-          </button>
-        </div>
-      }
-    />
+    <div className="rmd-clean-rooms-head">
+      <div>
+        <h1>Rooms &amp; Rates</h1>
+        <p>
+          {canManage
+            ? 'Numbers show rooms open to book each night. Use − / + to change counts, or Block to stop bookings for that night.'
+            : 'Read-only calendar showing how many rooms are open to book each night.'}
+        </p>
+      </div>
+      {canManage && (
+        <button className="button button-primary" disabled={saving || !dirty} onClick={saveAll}>
+          <Check size={15} /> {saving ? 'Saving…' : dirty ? 'Save changes' : 'All saved'}
+        </button>
+      )}
+    </div>
+
     {savedMsg && <div className="auth-notice" style={{ marginBottom: 14 }}><Check size={15} /> {savedMsg}</div>}
-    <section className="panel inventory-panel">
+
+    <section className="panel inventory-panel rmd-inv-panel">
       <div className="inventory-grid">
-        <div className="inventory-header inventory-room-cell"><span>ROOM TYPE</span><span>RATE / NIGHT</span></div>
-        {uniqueDates.map((d) => (
-          <div className="inventory-header day-header" key={d}>
-            <span>{d.slice(5, 7)}/{d.slice(8)}</span>
-            <strong>{d.slice(8)}</strong>
-          </div>
-        ))}
+        <div className="inventory-header inventory-room-cell">
+          <span>ROOM TYPE &amp; NIGHTLY RATE</span>
+        </div>
+        {uniqueDates.map((d) => {
+          const col = formatColDate(d)
+          return (
+            <div className={`inventory-header day-header${col.isToday ? ' is-today' : ''}`} key={d}>
+              <span>{col.isToday ? 'TODAY' : col.weekday.toUpperCase()}</span>
+              <strong>{col.day}</strong>
+            </div>
+          )
+        })}
         {rooms.map((room) => (
           <div className="inventory-row" key={room.id}>
             <div className="inventory-room-cell">
-              <span className={`room-indicator ${room.color_token}`}><Hotel size={16} /></span>
-              <span className="room-name"><strong>{room.name}</strong><small>{room.max_occupancy} guests · ${(room.base_rate_cents / 100).toFixed(0)} USD</small></span>
+              <span className={`room-indicator ${room.color_token}`}><Hotel size={15} /></span>
+              <span className="room-name">
+                <strong>{room.name}</strong>
+                <small>{room.max_occupancy} {room.max_occupancy === 1 ? 'guest' : 'guests'} · ${(room.base_rate_cents / 100).toFixed(0)}/night</small>
+              </span>
             </div>
             {uniqueDates.map((dateStr) => {
               const cell = days.find((x) => x.room_type_id === room.id && x.stay_date === dateStr)
               const available = cell?.available_units ?? 0
               const isBlackout = Boolean(cell?.is_blackout)
+              const isToday = dateStr === '2026-12-26'
               return (
-                <div className={`inventory-cell ${isBlackout || available === 0 ? 'sold-out' : available <= 2 ? 'low-stock' : ''}`} key={`${room.id}-${dateStr}`}>
+                <div className={`inventory-cell${isToday ? ' is-today' : ''} ${isBlackout || available === 0 ? 'sold-out' : available <= 2 ? 'low-stock' : ''}`} key={`${room.id}-${dateStr}`}>
                   <div className="stock-control">
-                    <button aria-label={`Decrease ${room.name} on ${dateStr}`} onClick={() => adjustUnits(room.id, dateStr, -1)}><Minus size={12} /></button>
-                    <strong>{isBlackout ? 'OFF' : available}</strong>
-                    <button aria-label={`Increase ${room.name} on ${dateStr}`} onClick={() => adjustUnits(room.id, dateStr, 1)}><Plus size={12} /></button>
+                    {canManage && <button aria-label={`Decrease ${room.name} on ${dateStr}`} onClick={() => adjustUnits(room.id, dateStr, -1)}><Minus size={12} /></button>}
+                    <strong>{isBlackout ? 'Blocked' : available}</strong>
+                    {canManage && <button aria-label={`Increase ${room.name} on ${dateStr}`} onClick={() => adjustUnits(room.id, dateStr, 1)}><Plus size={12} /></button>}
                   </div>
-                  <button
-                    onClick={() => toggleBlackout(room.id, dateStr)}
-                    style={{
-                      marginTop: 4,
-                      fontSize: 10,
-                      border: 0,
-                      background: 'transparent',
-                      color: isBlackout ? '#9e3a30' : '#7a756d',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {isBlackout ? 'Open' : 'Close'}
-                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      className={`rmd-inv-block-btn${isBlackout ? ' blocked' : ''}`}
+                      onClick={() => toggleBlackout(room.id, dateStr)}
+                    >
+                      {isBlackout ? 'Unblock' : 'Block'}
+                    </button>
+                  )}
                 </div>
               )
             })}
           </div>
         ))}
       </div>
-      <div className="inventory-legend"><span><i className="legend-swatch available" /> Available</span><span><i className="legend-swatch limited" /> 1–2 left</span><span><i className="legend-swatch blocked" /> Sold out</span><span className="demo-note-inline"><ShieldCheck size={13} /> Org-scoped API persistence</span></div>
+      <div className="inventory-legend">
+        <span><i className="legend-swatch available" /> 3+ open</span>
+        <span><i className="legend-swatch limited" /> 1–2 left</span>
+        <span><i className="legend-swatch blocked" /> Full / Blocked</span>
+        <span className="demo-note-inline">{canManage ? 'Click Save changes to publish updates to guests.' : 'View-only mode (Front Desk)'}</span>
+      </div>
     </section>
   </>
 }
@@ -1066,88 +1628,255 @@ function GuestApp() {
   </>
 }
 
-function Properties({ token }: { token: string | null }) {
-  const [properties, setProperties] = useState<{ id: string; name: string; city: string; country: string; timezone: string; rating: number; total_rooms: number; gross_cents: number; status: string; image_key: string }[]>([])
-  const [adding, setAdding] = useState(false)
-  const [name, setName] = useState('')
-  const [city, setCity] = useState('Kampot')
-  const [roomName, setRoomName] = useState('River Pavilion')
-  const [units, setUnits] = useState('6')
-  const [rate, setRate] = useState('140')
+function getAdminRoomPhoto(roomId: string): string {
+  const map: Record<string, string> = {
+    rm_angkor_pool_villa: '/images/romdoul-siem-reap-villa.jpg',
+    rm_angkor_villa: '/images/romdoul-battambang-suite.jpg',
+    rm_angkor_horizon_suite: '/images/romdoul-phnom-penh-suite.jpg',
+    rm_angkor_lotus_bungalow: '/images/romdoul-kampot-bungalow.jpg',
+    rm_angkor_courtyard: '/images/romdoul-mondulkiri-suite.jpg',
+    rm_angkor_garden_twin: '/images/romdoul-kep-deluxe.jpg',
+  }
+  return map[roomId] || '/images/romdoul-mondulkiri-suite.jpg'
+}
 
-  const loadProps = useCallback(async () => {
-    if (!token) return
-    const res = await fetch('/v1/ops/properties', { headers: { Authorization: `Bearer ${token}` } })
+function Properties({
+  token,
+  reservations = [],
+  onSection,
+  canManage = true,
+}: {
+  token: string | null
+  reservations?: Reservation[]
+  onSection?: (section: Section) => void
+  canManage?: boolean
+}) {
+  const [rooms, setRooms] = useState<{ id: string; name: string; max_occupancy: number; total_units: number; base_rate_cents: number; meal_plan: string; available_units?: number }[]>([])
+  const [range, setRange] = useState<'7d' | '30d' | '90d'>('30d')
+  const [adding, setAdding] = useState(false)
+  const [roomName, setRoomName] = useState('')
+  const [units, setUnits] = useState('4')
+  const [rate, setRate] = useState('185')
+  const [mealPlan, setMealPlan] = useState<'ROOM_ONLY' | 'BREAKFAST_INCLUDED'>('BREAKFAST_INCLUDED')
+  const [statusOverrides, setStatusOverrides] = useState<Record<string, 'ACTIVE' | 'PAUSED'>>({})
+  const [notice, setNotice] = useState('')
+
+  const loadRooms = useCallback(async () => {
+    const res = await fetch('/v1/hotels/angkor-pavilion-siem-reap?check_in=2026-12-24&check_out=2026-12-28&guests=2')
     if (res.ok) {
       const data = await res.json()
-      setProperties(data.properties || [])
+      const list = (data.rooms || []).map((r: Record<string, unknown>) => ({
+        id: String(r.id),
+        name: String(r.name),
+        max_occupancy: Number(r.max_occupancy || 2),
+        total_units: Number(r.total_units || r.available_units || 0),
+        base_rate_cents: Number(r.base_rate_cents || 0),
+        meal_plan: String(r.meal_plan || 'ROOM_ONLY'),
+        available_units: typeof r.available_units === 'number' ? r.available_units : Number(r.total_units || 0),
+      }))
+      setRooms(list)
     }
-  }, [token])
+  }, [])
 
   useEffect(() => {
-    loadProps()
-  }, [loadProps])
+    loadRooms()
+  }, [loadRooms, token])
 
-  const createProperty = async () => {
-    if (!token || !name.trim()) return
-    const res = await fetch('/v1/ops/properties', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        name: name.trim(),
-        city: city.trim(),
-        country: 'Cambodia',
-        room_name: roomName.trim(),
-        room_units: Number(units) || 4,
-        nightly_rate_usd: Number(rate) || 120,
-      }),
-    })
-    if (res.ok) {
-      setAdding(false)
-      setName('')
-      loadProps()
-    }
+  const exportRoomsCsv = () => {
+    const header = ['Room ID', 'Room Type', 'Status', 'Total Units', 'Base Rate (USD)', 'Meal Plan', 'Max Guests']
+    const lines = rooms.map((r) => [
+      r.id,
+      r.name,
+      statusOverrides[r.id] || 'ACTIVE',
+      String(r.total_units),
+      (r.base_rate_cents / 100).toFixed(2),
+      r.meal_plan,
+      String(r.max_occupancy),
+    ].map((c) => `"${c.replace(/"/g, '""')}"`).join(','))
+    const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `romdoul-rooms-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleAddRoomType = () => {
+    if (!roomName.trim()) return
+    const nextId = `rm_angkor_${roomName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
+    setRooms((prev) => [
+      {
+        id: nextId,
+        name: roomName.trim(),
+        max_occupancy: 2,
+        total_units: Number(units) || 4,
+        base_rate_cents: Math.round((Number(rate) || 185) * 100),
+        meal_plan: mealPlan,
+        available_units: Number(units) || 4,
+      },
+      ...prev,
+    ])
+    setNotice(`Added "${roomName.trim()}" draft for Romdoul Hotel (tenant htl_angkor).`)
+    setAdding(false)
+    setRoomName('')
   }
 
   return <>
-    <PageHeading eyebrow="YOUR PORTFOLIO" title="Properties" description="Multi-tenant properties, room types, and live gross revenue." action={<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add property</button>} />
-    <div className="property-cards-grid">
-      {properties.map((item) => (
-        <article className="property-card" key={item.id}>
-          <div className={`property-card-image ${item.image_key || (item.country === 'Denmark' ? 'aster' : 'mori')}`}>
-            <span className="property-live-tag"><i /> {item.status}</span>
-          </div>
-          <div className="property-card-content">
-            <div>
-              <span className="eyebrow">{item.country.toUpperCase()} · {item.timezone}</span>
-              <h2>{item.name}</h2>
-              <p><MapPin size={13} /> {item.city}, {item.country}</p>
-            </div>
-            <div className="property-card-stats">
-              <span><Hotel size={14} /> {item.total_rooms} rooms</span>
-              <span><Star size={13} fill="currentColor" /> {item.rating.toFixed(2)}</span>
-              <span>Gross: <strong>{formatMoney(item.gross_cents / 100)}</strong></span>
-            </div>
-          </div>
-        </article>
-      ))}
+    <div className="rmd-clean-rooms-head">
+      <div>
+        <h1>Rooms &amp; Suites</h1>
+        <p>{canManage ? 'Manage room types, nightly rates, and live availability.' : 'Live room types, occupancy, and availability for guest inquiries.'}</p>
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select aria-label="Date range filter" className="rmd-date-select" value={range} onChange={(e) => setRange(e.target.value as '7d' | '30d' | '90d')}>
+          <option value="7d">Next 7 days</option>
+          <option value="30d">Next 30 days</option>
+          <option value="90d">Next 90 days</option>
+        </select>
+        {canManage && <button className="button button-secondary" onClick={exportRoomsCsv}>Export</button>}
+        {canManage && (
+          <button className="button button-primary" onClick={() => setAdding(true)}>
+            <Plus size={15} /> Add Room Type
+          </button>
+        )}
+      </div>
     </div>
+
+    {notice && (
+      <div className="auth-notice" style={{ marginBottom: 14 }}>
+        <Check size={15} /> <span>{notice}</span>
+      </div>
+    )}
+
+    <div className="rmd-rooms-grid">
+      {rooms.map((room) => {
+        const roomStatus = statusOverrides[room.id] || 'ACTIVE'
+        const activeCount = reservations.filter(
+          (b) => b.room.toLowerCase().includes(room.name.toLowerCase()) && ['CONFIRMED', 'CHECKED_IN'].includes(b.status)
+        ).length
+        const holdsCount = reservations.filter(
+          (b) => b.room.toLowerCase().includes(room.name.toLowerCase()) && b.status === 'HELD'
+        ).length
+        const occupancyPct = Math.min(100, Math.round((activeCount / Math.max(1, room.total_units)) * 100))
+        return (
+          <article className="rmd-admin-room-card rmd-clean-room-card" key={room.id}>
+            <div
+              className="rmd-admin-room-photo rmd-clean-room-photo"
+              style={{ backgroundImage: `url('${getAdminRoomPhoto(room.id)}')` }}
+            >
+              <button
+                type="button"
+                className={`rmd-room-status-pill ${roomStatus === 'ACTIVE' ? 'active' : 'paused'}`}
+                onClick={() => canManage && setStatusOverrides((prev) => ({ ...prev, [room.id]: roomStatus === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' }))}
+                title={canManage ? 'Toggle room status' : undefined}
+              >
+                <i /> {roomStatus}
+              </button>
+            </div>
+
+            <div className="rmd-admin-room-body rmd-clean-room-body">
+              <div className="rmd-clean-room-title-row">
+                <div>
+                  <h2>{room.name}</h2>
+                  <small>
+                    {room.id === 'rm_angkor_garden_twin' ? '1 Single bed' : room.max_occupancy >= 3 ? '2 Double beds' : '1 Double bed'} · {room.meal_plan === 'BREAKFAST_INCLUDED' ? 'Breakfast included' : room.meal_plan === 'HALF_BOARD' ? 'Half board' : 'Room only'} · Up to {room.max_occupancy} {room.max_occupancy === 1 ? 'guest' : 'guests'}
+                  </small>
+                </div>
+                <div className="rmd-clean-room-rate">
+                  <strong className="tabular-nums">${Math.round(room.base_rate_cents / 100).toLocaleString('en-US')}</strong>
+                  <small>/ night excl. tax</small>
+                </div>
+              </div>
+
+              <div className="rmd-clean-room-footer">
+                <div className="rmd-clean-room-inline-stats tabular-nums">
+                  <span><strong>{room.total_units}</strong> rooms</span>
+                  <i />
+                  <span><strong>{occupancyPct}%</strong> occ.</span>
+                  <i />
+                  <span><strong>{holdsCount}</strong> holds</span>
+                </div>
+                <div className="rmd-admin-room-actions">
+                  {canManage ? (
+                    <>
+                      <button
+                        type="button"
+                        className="button button-secondary small-button"
+                        onClick={() => onSection?.('Inventory')}
+                      >
+                        Edit Rates
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-primary small-button"
+                        onClick={() => onSection?.('Inventory')}
+                      >
+                        Block Dates
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button button-primary small-button"
+                      onClick={() => onSection?.('Inventory')}
+                    >
+                      Check Calendar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </article>
+        )
+      })}
+    </div>
+
+    <section className="panel rmd-25-rooms-panel" aria-label="25 Cambodia province rooms">
+      <div className="rmd-cashier-head">
+        <div>
+          <span className="eyebrow">INDIVIDUAL ROOM DIRECTORY · 25 PROVINCES &amp; CITIES</span>
+          <h2>All 25 Named Rooms</h2>
+        </div>
+        <span className="rmd-qr-pill active">5 Single · 20 Double</span>
+      </div>
+      <div className="rmd-25-grid">
+        {ROMDOUL_25_ROOMS.map((u) => {
+          const occupant = reservations.find(
+            (r) => r.roomNumber === u.number && ['CONFIRMED', 'CHECKED_IN'].includes(r.status)
+          )
+          return (
+            <div className={`rmd-unit-tile${occupant ? ' occupied' : ''}`} key={u.number}>
+              <div className="rmd-unit-top">
+                <strong className="tabular-nums">#{u.number}</strong>
+                <span className={`rmd-unit-dot${occupant ? ' busy' : ''}`} title={occupant ? occupant.status : 'Available'} />
+              </div>
+              <div className="rmd-unit-name">{u.province}</div>
+              <small>{u.bed} · Fl. {u.floor}</small>
+            </div>
+          )
+        })}
+      </div>
+    </section>
 
     {adding && (
       <div className="modal-backdrop" role="presentation" onClick={() => setAdding(false)}>
         <section className="booking-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-          <button className="modal-close icon-button" onClick={() => setAdding(false)}><X size={18} /></button>
-          <span className="eyebrow">ONBOARD PROPERTY</span>
-          <h2>Add a new hotel</h2>
-          <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-            <input placeholder="Property name (e.g. Kampot River Lodge)" value={name} onChange={(e) => setName(e.target.value)} style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }} />
-            <input placeholder="City (e.g. Kampot)" value={city} onChange={(e) => setCity(e.target.value)} style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }} />
-            <input placeholder="Initial room type" value={roomName} onChange={(e) => setRoomName(e.target.value)} style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }} />
+          <button className="modal-close icon-button" onClick={() => setAdding(false)} aria-label="Close modal"><X size={18} /></button>
+          <span className="eyebrow">ROMDOUL HOTEL · HTL_ANGKOR</span>
+          <h2>Add Room Type</h2>
+          <p className="modal-intro">Scoped strictly to Romdoul Hotel (Siem Reap, Cambodia).</p>
+          <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+            <input placeholder="Room type name (e.g. Royal Garden Suite)" value={roomName} onChange={(e) => setRoomName(e.target.value)} style={{ padding: '10px 12px', borderRadius: 9, border: '1px solid #e2ddd4', fontSize: 13 }} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <input type="number" placeholder="Units" value={units} onChange={(e) => setUnits(e.target.value)} style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }} />
-              <input type="number" placeholder="Rate (USD)" value={rate} onChange={(e) => setRate(e.target.value)} style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #d4d4d8', fontSize: 13 }} />
+              <input type="number" min={1} placeholder="Total units" value={units} onChange={(e) => setUnits(e.target.value)} style={{ padding: '10px 12px', borderRadius: 9, border: '1px solid #e2ddd4', fontSize: 13 }} />
+              <input type="number" min={1} placeholder="Base rate (USD)" value={rate} onChange={(e) => setRate(e.target.value)} style={{ padding: '10px 12px', borderRadius: 9, border: '1px solid #e2ddd4', fontSize: 13 }} />
             </div>
-            <button className="button button-primary" onClick={createProperty}>Create property &amp; 45-day inventory</button>
+            <select value={mealPlan} onChange={(e) => setMealPlan(e.target.value as 'ROOM_ONLY' | 'BREAKFAST_INCLUDED')} style={{ padding: '10px 12px', borderRadius: 9, border: '1px solid #e2ddd4', fontSize: 13 }}>
+              <option value="BREAKFAST_INCLUDED">Breakfast Included</option>
+              <option value="ROOM_ONLY">Room Only</option>
+            </select>
+            <button className="button button-primary" onClick={handleAddRoomType}>Create Room Type</button>
           </div>
         </section>
       </div>
@@ -1414,8 +2143,244 @@ function TrustSafety({ token }: { token: string | null }) {
   </>
 }
 
+function SettingsView({ role }: { role: WorkspaceRole }) {
+  const isAdmin = role === 'Platform admin'
+  const roleConfig = workspaceRoles[role]
+  const storageKey = `romdoul-settings-${isAdmin ? 'admin' : 'operator'}`
+
+  const [language, setLanguage] = useState<'en' | 'km'>('en')
+  const [currency, setCurrency] = useState<'USD' | 'KHR'>('USD')
+  const [autoLock, setAutoLock] = useState<'5' | '15' | '30' | 'never'>('15')
+  const [notifArrivals, setNotifArrivals] = useState(true)
+  const [notifFpcs, setNotifFpcs] = useState(true)
+  const [notifHandover, setNotifHandover] = useState(true)
+  const [notifApprovals, setNotifApprovals] = useState(true)
+
+  // Admin-only hotel policy state
+  const [hotelName, setHotelName] = useState('Romdoul Hotel')
+  const [hotelCity, setHotelCity] = useState('Siem Reap, Cambodia')
+  const [checkInTime, setCheckInTime] = useState('14:00')
+  const [checkOutTime, setCheckOutTime] = useState('12:00')
+  const [contactPhone, setContactPhone] = useState('+855 63 964 128')
+  const [contactEmail, setContactEmail] = useState('stay@romdoulhotel.com')
+  const [vatPct, setVatPct] = useState('10')
+  const [accomTaxPct, setAccomTaxPct] = useState('2')
+  const [cancelHours, setCancelHours] = useState('48')
+  const [holdMinutes, setHoldMinutes] = useState('15')
+  const [approvalThreshold, setApprovalThreshold] = useState('100')
+  const [railKhqr, setRailKhqr] = useState(true)
+  const [railCard, setRailCard] = useState(true)
+  const [railHotelPay, setRailHotelPay] = useState(true)
+  const [savedMsg, setSavedMsg] = useState('')
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey)
+      if (!raw) return
+      const s = JSON.parse(raw)
+      if (s.language) setLanguage(s.language)
+      if (s.currency) setCurrency(s.currency)
+      if (s.autoLock) setAutoLock(s.autoLock)
+      if (typeof s.notifArrivals === 'boolean') setNotifArrivals(s.notifArrivals)
+      if (typeof s.notifFpcs === 'boolean') setNotifFpcs(s.notifFpcs)
+      if (typeof s.notifHandover === 'boolean') setNotifHandover(s.notifHandover)
+      if (typeof s.notifApprovals === 'boolean') setNotifApprovals(s.notifApprovals)
+      if (s.hotelName) setHotelName(s.hotelName)
+      if (s.hotelCity) setHotelCity(s.hotelCity)
+      if (s.checkInTime) setCheckInTime(s.checkInTime)
+      if (s.checkOutTime) setCheckOutTime(s.checkOutTime)
+      if (s.contactPhone) setContactPhone(s.contactPhone)
+      if (s.contactEmail) setContactEmail(s.contactEmail)
+      if (s.vatPct) setVatPct(s.vatPct)
+      if (s.accomTaxPct) setAccomTaxPct(s.accomTaxPct)
+      if (s.cancelHours) setCancelHours(s.cancelHours)
+      if (s.holdMinutes) setHoldMinutes(s.holdMinutes)
+      if (s.approvalThreshold) setApprovalThreshold(s.approvalThreshold)
+      if (typeof s.railKhqr === 'boolean') setRailKhqr(s.railKhqr)
+      if (typeof s.railCard === 'boolean') setRailCard(s.railCard)
+      if (typeof s.railHotelPay === 'boolean') setRailHotelPay(s.railHotelPay)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [storageKey])
+
+  const handleSave = () => {
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          language, currency, autoLock, notifArrivals, notifFpcs, notifHandover, notifApprovals,
+          hotelName, hotelCity, checkInTime, checkOutTime, contactPhone, contactEmail,
+          vatPct, accomTaxPct, cancelHours, holdMinutes, approvalThreshold,
+          railKhqr, railCard, railHotelPay,
+        })
+      )
+      setSavedMsg('Settings saved.')
+      setTimeout(() => setSavedMsg(''), 3500)
+    } catch {
+      setSavedMsg('Unable to save settings in this browser.')
+    }
+  }
+
+  return <>
+    <div className="rmd-clean-rooms-head">
+      <div>
+        <h1>Settings</h1>
+        <p>
+          {isAdmin
+            ? 'Manage your account, hotel policies, Cambodia taxes, and payment rails.'
+            : 'Manage your desk preferences, notifications, and terminal auto-lock.'}
+        </p>
+      </div>
+      <button className="button button-primary" onClick={handleSave}>
+        <Check size={15} /> Save settings
+      </button>
+    </div>
+
+    {savedMsg && <div className="auth-notice" style={{ marginBottom: 16 }}><Check size={15} /> {savedMsg}</div>}
+
+    <div className="rmd-settings-layout">
+      <section className="panel rmd-settings-card">
+        <div className="rmd-settings-card-head">
+          <h2>Account &amp; Role</h2>
+          <small>Your signed-in staff profile and security status.</small>
+        </div>
+        <div className="rmd-settings-profile">
+          <div className="rmd-clean-avatar rmd-settings-avatar">{roleConfig.member.initials}</div>
+          <div>
+            <strong>{roleConfig.member.name}</strong>
+            <small>{roleConfig.member.title} · Romdoul Hotel</small>
+          </div>
+          <span className={`status-badge ${isAdmin ? 'status-confirmed' : 'status-checked-in'}`}>
+            <i />{isAdmin ? 'MFA Enabled' : 'Standard Access'}
+          </span>
+        </div>
+        <div className="rmd-settings-grid">
+          <label>
+            <span>Language</span>
+            <select value={language} onChange={(e) => setLanguage(e.target.value as 'en' | 'km')}>
+              <option value="en">English (EN)</option>
+              <option value="km">ភាសាខ្មែរ (KM)</option>
+            </select>
+          </label>
+          <label>
+            <span>Display currency</span>
+            <select value={currency} onChange={(e) => setCurrency(e.target.value as 'USD' | 'KHR')}>
+              <option value="USD">US Dollar ($ USD)</option>
+              <option value="KHR">Cambodian Riel (៛ KHR)</option>
+            </select>
+          </label>
+          <label>
+            <span>Desk auto-lock</span>
+            <select value={autoLock} onChange={(e) => setAutoLock(e.target.value as '5' | '15' | '30' | 'never')}>
+              <option value="5">After 5 minutes</option>
+              <option value="15">After 15 minutes</option>
+              <option value="30">After 30 minutes</option>
+              <option value="never">Never</option>
+            </select>
+          </label>
+          <label>
+            <span>Timezone</span>
+            <input value="Asia/Phnom_Penh (UTC+7)" readOnly disabled />
+          </label>
+        </div>
+      </section>
+
+      <section className="panel rmd-settings-card">
+        <div className="rmd-settings-card-head">
+          <h2>Notifications</h2>
+          <small>Choose which operational alerts appear for your shift.</small>
+        </div>
+        <div className="rmd-settings-toggles">
+          <label className="rmd-settings-toggle-row">
+            <div><strong>New arrivals &amp; check-ins</strong><small>Alert when a guest confirms a booking for today.</small></div>
+            <input type="checkbox" checked={notifArrivals} onChange={(e) => setNotifArrivals(e.target.checked)} />
+          </label>
+          <label className="rmd-settings-toggle-row">
+            <div><strong>FPCS (GDI) 24-hour reminders</strong><small>Highlight foreign guests pending passport registration.</small></div>
+            <input type="checkbox" checked={notifFpcs} onChange={(e) => setNotifFpcs(e.target.checked)} />
+          </label>
+          <label className="rmd-settings-toggle-row">
+            <div><strong>Shift handover notes</strong><small>Show notes posted by the previous shift.</small></div>
+            <input type="checkbox" checked={notifHandover} onChange={(e) => setNotifHandover(e.target.checked)} />
+          </label>
+          {isAdmin && (
+            <label className="rmd-settings-toggle-row">
+              <div><strong>Manager approval requests</strong><small>Alert when Front Desk requests a refund or discount review.</small></div>
+              <input type="checkbox" checked={notifApprovals} onChange={(e) => setNotifApprovals(e.target.checked)} />
+            </label>
+          )}
+        </div>
+      </section>
+
+      {isAdmin ? (
+        <>
+          <section className="panel rmd-settings-card">
+            <div className="rmd-settings-card-head">
+              <h2>Hotel Details</h2>
+              <small>Shown on booking confirmations, receipts, and guest mini app.</small>
+            </div>
+            <div className="rmd-settings-grid">
+              <label><span>Hotel name</span><input value={hotelName} onChange={(e) => setHotelName(e.target.value)} /></label>
+              <label><span>Location</span><input value={hotelCity} onChange={(e) => setHotelCity(e.target.value)} /></label>
+              <label><span>Check-in time</span><input type="time" value={checkInTime} onChange={(e) => setCheckInTime(e.target.value)} /></label>
+              <label><span>Check-out time</span><input type="time" value={checkOutTime} onChange={(e) => setCheckOutTime(e.target.value)} /></label>
+              <label><span>Reception phone</span><input value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} /></label>
+              <label><span>Contact email</span><input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} /></label>
+            </div>
+          </section>
+
+          <section className="panel rmd-settings-card">
+            <div className="rmd-settings-card-head">
+              <h2>Taxes, Holds &amp; Policies</h2>
+              <small>Cambodia tax breakdown and booking protection defaults.</small>
+            </div>
+            <div className="rmd-settings-grid">
+              <label><span>Cambodia VAT (%)</span><input type="number" min={0} max={25} value={vatPct} onChange={(e) => setVatPct(e.target.value)} /></label>
+              <label><span>Accommodation tax (%)</span><input type="number" min={0} max={15} value={accomTaxPct} onChange={(e) => setAccomTaxPct(e.target.value)} /></label>
+              <label><span>Free cancellation cutoff (hours)</span><input type="number" min={0} value={cancelHours} onChange={(e) => setCancelHours(e.target.value)} /></label>
+              <label><span>Room hold timer (minutes)</span><input type="number" min={5} max={60} value={holdMinutes} onChange={(e) => setHoldMinutes(e.target.value)} /></label>
+              <label><span>Manager approval threshold (USD)</span><input type="number" min={0} value={approvalThreshold} onChange={(e) => setApprovalThreshold(e.target.value)} /></label>
+            </div>
+          </section>
+
+          <section className="panel rmd-settings-card">
+            <div className="rmd-settings-card-head">
+              <h2>Payment Rails</h2>
+              <small>Enable or pause guest payment methods at checkout.</small>
+            </div>
+            <div className="rmd-settings-toggles">
+              <label className="rmd-settings-toggle-row">
+                <div><strong>Bakong KHQR (USD &amp; KHR)</strong><small>Instant Cambodian bank QR settlement.</small></div>
+                <input type="checkbox" checked={railKhqr} onChange={(e) => setRailKhqr(e.target.checked)} />
+              </label>
+              <label className="rmd-settings-toggle-row">
+                <div><strong>Cards / POS Terminal</strong><small>Visa, Mastercard, and front-desk card machine.</small></div>
+                <input type="checkbox" checked={railCard} onChange={(e) => setRailCard(e.target.checked)} />
+              </label>
+              <label className="rmd-settings-toggle-row">
+                <div><strong>Pay at Property</strong><small>Allow walk-in and desk cash/KHQR settlement on arrival.</small></div>
+                <input type="checkbox" checked={railHotelPay} onChange={(e) => setRailHotelPay(e.target.checked)} />
+              </label>
+            </div>
+          </section>
+        </>
+      ) : (
+        <section className="panel rmd-settings-card rmd-settings-readonly">
+          <ShieldCheck size={16} />
+          <div>
+            <strong>Owner-managed policies</strong>
+            <p>Hotel details, Cambodia tax rates (10% VAT + 2% Accommodation Tax), cancellation rules, and payment rails can only be changed by the Hotel Owner.</p>
+          </div>
+        </section>
+      )}
+    </div>
+  </>
+}
+
 export default function BookingDashboard({ role = 'Hotel operator', initialActive = 'Overview' }: { role?: WorkspaceRole; initialActive?: Section }) {
   const [active, setActive] = useState<Section>(initialActive)
+  const [dateRange, setDateRange] = useState<'7d' | '30d' | '90d'>('30d')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [token, setToken] = useState<string | null>(null)
   const [reservations, setReservations] = useState<Reservation[]>([])
@@ -1463,6 +2428,17 @@ export default function BookingDashboard({ role = 'Hotel operator', initialActiv
     })
   }, [loadBookings, role])
 
+  // Keep Admin & Front Desk synced with Guest bookings every 15s when tab is visible
+  useEffect(() => {
+    if (!token) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadBookings(token)
+      }
+    }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [token, loadBookings])
+
   useEffect(() => {
     if (!allowedSections.includes(active)) setActive(allowedSections[0])
   }, [active, allowedSections])
@@ -1502,19 +2478,20 @@ export default function BookingDashboard({ role = 'Hotel operator', initialActiv
   return <div className={`hotel-app workspace-${roleConfig.tone}`}>
     <Sidebar active={active} role={role} onSelect={selectSection} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} counts={sidebarCounts} />
     <div className="hotel-main">
-      <Topbar title={active} role={role} onMenu={() => setMobileOpen(true)} onNavigate={selectSection} reservations={reservations} />
+      <Topbar title={active} role={role} onMenu={() => setMobileOpen(true)} onNavigate={selectSection} reservations={reservations} dateRange={dateRange} onDateRangeChange={setDateRange} />
       <main className="page-content">
-        {active === 'Overview' && <Overview reservations={reservations} properties={properties} onSection={selectSection} role={role} />}
+        {active === 'Overview' && <Overview token={token} reservations={reservations} properties={properties} onSection={selectSection} role={role} canManage={roleConfig.permissions.manageReservations} onTransition={handleTransition} onUpdateOpsMeta={handleUpdateOpsMeta} />}
         {active === 'Front desk' && <FrontDesk token={token} onTransition={handleTransition} onUpdateOpsMeta={handleUpdateOpsMeta} />}
         {active === 'Reservations' && <Reservations reservations={reservations} onTransition={handleTransition} onUpdateOpsMeta={handleUpdateOpsMeta} canManage={roleConfig.permissions.manageReservations} />}
         {active === 'Customers' && <Customers token={token} />}
-        {active === 'Inventory' && <Inventory token={token} />}
+        {active === 'Inventory' && <Inventory token={token} canManage={roleConfig.permissions.manageInventory} />}
         {active === 'Guest app' && <GuestApp />}
-        {active === 'Properties' && <Properties token={token} />}
+        {active === 'Properties' && <Properties token={token} reservations={reservations} onSection={selectSection} canManage={roleConfig.permissions.manageProperties} />}
         {active === 'Finance' && <Finance token={token} canApprovePayouts={roleConfig.permissions.approvePayouts} />}
         {active === 'Reviews' && <Reviews token={token} canReply={roleConfig.permissions.replyToReviews} />}
         {active === 'Trust & safety' && <TrustSafety token={token} />}
-        <footer className="app-footer"><span>staywise <i>·</i> Hospitality Operations</span><span>PostgreSQL 19</span></footer>
+        {active === 'Settings' && <SettingsView role={role} />}
+        <footer className="app-footer"><span>Romdoul Hotel <i>·</i> Siem Reap, Cambodia</span><span>PostgreSQL</span></footer>
       </main>
     </div>
   </div>

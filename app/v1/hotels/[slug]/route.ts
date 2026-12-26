@@ -74,6 +74,7 @@ export async function GET(
       id: rt.id,
       name: rt.name,
       max_occupancy: rt.max_occupancy,
+      total_units: rt.total_units,
       base_rate_cents: rt.base_rate_cents,
       meal_plan: rt.meal_plan,
       amenities: JSON.parse(rt.amenities_json || '[]'),

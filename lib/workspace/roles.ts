@@ -14,6 +14,7 @@ export type WorkspaceSection =
   | 'Finance'
   | 'Reviews'
   | 'Trust & safety'
+  | 'Settings'
 
 export type WorkspaceRoleConfig = {
   name: WorkspaceRole
@@ -66,23 +67,23 @@ export const workspaceRoles: Record<WorkspaceRole, WorkspaceRoleConfig> = {
   'Hotel operator': {
     name: 'Hotel operator',
     path: '/operator',
-    defaultSection: 'Overview',
-    sections: ['Overview', 'Front desk', 'Reservations', 'Customers', 'Properties', 'Inventory', 'Reviews', 'Finance'],
-    description: 'Run front desk, arrivals, rooms, folios, and property operations.',
+    defaultSection: 'Front desk',
+    sections: ['Front desk', 'Reservations', 'Properties', 'Inventory', 'Reviews', 'Settings'],
+    description: 'Run front desk, check-ins, FPCS registration, room availability, and guest folios.',
     tone: 'operator',
     icon: Hotel,
-    member: { name: 'Jamie Lee', initials: 'JL', title: 'Property manager' },
+    member: { name: 'Jamie Lee', initials: 'JL', title: 'Front desk & Cashier' },
     permissions: {
       manageReservations: true,
-      manageInventory: true,
-      manageProperties: true,
+      manageInventory: false,
+      manageProperties: false,
       exportFinance: false,
       executeRefunds: false,
       approvePayouts: false,
       replyToReviews: true,
       moderateReviews: false,
       overrideHolds: false,
-      maskedPiiOnly: false,
+      maskedPiiOnly: true,
       manageRbacMfa: false,
     },
   },
@@ -112,12 +113,12 @@ export const workspaceRoles: Record<WorkspaceRole, WorkspaceRoleConfig> = {
   'Platform admin': {
     name: 'Platform admin',
     path: '/admin',
-    defaultSection: 'Trust & safety',
-    sections: ['Overview', 'Front desk', 'Reservations', 'Customers', 'Properties', 'Finance', 'Reviews', 'Trust & safety'],
-    description: 'Oversee RBAC, MFA, payouts, moderation, and audit logs.',
+    defaultSection: 'Overview',
+    sections: ['Overview', 'Front desk', 'Reservations', 'Customers', 'Properties', 'Inventory', 'Finance', 'Reviews', 'Trust & safety', 'Settings'],
+    description: 'Full access to revenue, rooms, staff, payouts, RBAC, MFA, and audit logs.',
     tone: 'admin',
     icon: ShieldCheck,
-    member: { name: 'Alex Morgan', initials: 'AM', title: 'Platform administrator (MFA)' },
+    member: { name: 'Alex Morgan', initials: 'AM', title: 'Hotel Owner' },
     permissions: {
       manageReservations: true,
       manageInventory: true,

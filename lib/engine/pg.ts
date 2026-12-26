@@ -80,6 +80,55 @@ export async function ensurePgSeeded(): Promise<{ seeded: boolean; hotelCount: n
   const existing = await p.query<{ cnt: string }>('SELECT COUNT(*) AS cnt FROM hotels')
   const count = Number(existing.rows[0]?.cnt || 0)
   if (count > 0) {
+    // Keep flagship property branded consistently as Romdoul Hotel (single-hotel owner mode)
+    await p.query("UPDATE hotels SET name = 'Romdoul Hotel', description = 'A serene boutique hotel in Siem Reap with Khmer wooden balconies, saltwater pool, and warm Cambodian hospitality.' WHERE id = 'htl_angkor' AND name <> 'Romdoul Hotel'")
+    // Idempotently ensure the expanded Romdoul Siem Reap room collection exists on existing DBs
+    const extraRooms = [
+      { id: 'rm_angkor_pool_villa', rpId: 'rp_angkor_pool_villa', name: 'Angkor Pavilion Pool Villa', occ: 2, units: 2, rate: 34500, meal: 'BREAKFAST_INCLUDED', amenities: '["Private pool","Butler service"]', color: 'room-sage', rpName: 'Pavilion Villa Rate (10% VAT + 2% Accom)' },
+      { id: 'rm_angkor_lotus_bungalow', rpId: 'rp_angkor_lotus_bungalow', name: 'Lotus Pond Bungalow', occ: 2, units: 4, rate: 19500, meal: 'BREAKFAST_INCLUDED', amenities: '["Lotus deck","Breakfast"]', color: 'room-amber', rpName: 'Lotus Sanctuary Rate (10% VAT + 2% Accom)' },
+      { id: 'rm_angkor_horizon_suite', rpId: 'rp_angkor_horizon_suite', name: 'Horizon Terrace Suite', occ: 3, units: 5, rate: 21500, meal: 'ROOM_ONLY', amenities: '["Panoramic view","Soaking tub"]', color: 'room-blue', rpName: 'Horizon Flexible (10% VAT + 2% Accom)' },
+      { id: 'rm_angkor_garden_twin', rpId: 'rp_angkor_garden_twin', name: 'Courtyard Garden Deluxe', occ: 2, units: 4, rate: 14500, meal: 'ROOM_ONLY', amenities: '["Garden view","Fast Wi-Fi"]', color: 'room-sage', rpName: 'Garden Flexible (10% VAT + 2% Accom)' },
+    ]
+    const rmCountRes = await p.query<{ cnt: string }>("SELECT COUNT(*) AS cnt FROM room_types WHERE hotel_id = 'htl_angkor'")
+    if (Number(rmCountRes.rows[0]?.cnt || 0) < 6) {
+      await withPgTransaction(async (tx) => {
+        for (const rm of extraRooms) {
+          await tx.query(
+            `INSERT INTO room_types (id, hotel_id, name, max_occupancy, total_units, base_rate_cents, meal_plan, amenities_json, color_token)
+             VALUES ($1, 'htl_angkor', $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT DO NOTHING`,
+            [rm.id, rm.name, rm.occ, rm.units, rm.rate, rm.meal, rm.amenities, rm.color]
+          )
+          await tx.query(
+            `INSERT INTO rate_plans (id, room_type_id, name, meal_plan, cancellation_policy, los_min_nights, los_discount_bps, tax_rate_bps, vat_rate_bps, accommodation_tax_bps, service_fee_bps, is_default)
+             VALUES ($1, $2, $3, $4, 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE)
+             ON CONFLICT DO NOTHING`,
+            [rm.rpId, rm.id, rm.rpName, rm.meal]
+          )
+          for (let offset = 0; offset < 45; offset++) {
+            const dateStr = addDays('2026-12-20', offset)
+            await tx.query(
+              `INSERT INTO room_inventory_days (room_type_id, stay_date, available_units, rate_cents, is_blackout, version)
+               VALUES ($1, $2, $3, $4, FALSE, 1) ON CONFLICT DO NOTHING`,
+              [rm.id, dateStr, rm.units, rm.rate]
+            )
+          }
+        }
+      })
+    }
+    // Idempotently migrate any legacy multi-hotel seed records onto Romdoul Hotel (htl_angkor)
+    await p.query("UPDATE bookings SET hotel_id = 'htl_angkor', room_type_id = 'rm_angkor_pool_villa', rate_plan_id = 'rp_angkor_pool_villa' WHERE hotel_id = 'htl_grand'").catch(() => {})
+    await p.query("UPDATE bookings SET hotel_id = 'htl_angkor', room_type_id = 'rm_angkor_horizon_suite', rate_plan_id = 'rp_angkor_horizon_suite' WHERE hotel_id = 'htl_mekong'").catch(() => {})
+    await p.query("UPDATE bookings SET hotel_id = 'htl_angkor', room_type_id = 'rm_angkor_lotus_bungalow', rate_plan_id = 'rp_angkor_lotus_bungalow' WHERE hotel_id = 'htl_kampot'").catch(() => {})
+    await p.query("UPDATE reviews SET hotel_id = 'htl_angkor' WHERE hotel_id IN ('htl_grand', 'htl_mekong', 'htl_kampot')").catch(() => {})
+    await p.query("DELETE FROM hotels WHERE id IN ('htl_grand', 'htl_mekong', 'htl_kampot')").catch(() => {})
+    // Rename Romdoul Hotel room types after Cambodia provinces (idempotent)
+    await p.query("UPDATE room_types SET name = 'Siem Reap Pool Villa', total_units = 2, max_occupancy = 2, amenities_json = '[\"1 Double bed\",\"Private pool\",\"Butler service\"]' WHERE id = 'rm_angkor_pool_villa'").catch(() => {})
+    await p.query("UPDATE room_types SET name = 'Battambang Heritage Suite', total_units = 4, max_occupancy = 4, amenities_json = '[\"2 Double beds\",\"Garden balcony\",\"Tuk-tuk pickup\"]' WHERE id = 'rm_angkor_villa'").catch(() => {})
+    await p.query("UPDATE room_types SET name = 'Phnom Penh Horizon Suite', total_units = 4, max_occupancy = 4, amenities_json = '[\"2 Double beds\",\"Panoramic view\",\"Soaking tub\"]' WHERE id = 'rm_angkor_horizon_suite'").catch(() => {})
+    await p.query("UPDATE room_types SET name = 'Kampot Riverside Bungalow', total_units = 4, max_occupancy = 2, amenities_json = '[\"1 Double bed\",\"Lotus deck\",\"Breakfast\"]' WHERE id = 'rm_angkor_lotus_bungalow'").catch(() => {})
+    await p.query("UPDATE room_types SET name = 'Mondulkiri Garden Suite', total_units = 6, max_occupancy = 2, amenities_json = '[\"1 Double bed\",\"Saltwater pool\",\"Fast Wi-Fi\"]' WHERE id = 'rm_angkor_courtyard'").catch(() => {})
+    await p.query("UPDATE room_types SET name = 'Kep Courtyard Deluxe', total_units = 5, max_occupancy = 1, amenities_json = '[\"1 Single bed\",\"Garden view\",\"Fast Wi-Fi\"]' WHERE id = 'rm_angkor_garden_twin'").catch(() => {})
     return { seeded: false, hotelCount: count }
   }
 
@@ -131,21 +180,19 @@ export async function ensurePgSeeded(): Promise<{ seeded: boolean; hotelCount: n
         rating, review_count, amenities_json, cancellation_cutoff_hours, cancellation_policy,
         description, image_key, status
       ) VALUES
-        ('htl_angkor', 'org_mori', 'angkor-pavilion-siem-reap', 'Angkor Heritage Boutique', 'Siem Reap', 'Cambodia', 13.3633, 103.8564, 'Asia/Phnom_Penh', 'USD', 4.94, 168, '["Fast Wi-Fi","Saltwater pool","KHQR accepted","FPCS express"]', 48, 'FREE_48H', 'Khmer wooden balconies and tropical garden courtyard minutes from Angkor Wat.', 'angkor', 'LIVE'),
-        ('htl_grand', 'org_mori', 'grand-angkor-heritage', 'Grand Angkor Residence', 'Siem Reap', 'Cambodia', 13.3618, 103.8592, 'Asia/Phnom_Penh', 'USD', 4.96, 214, '["Fast Wi-Fi","Heritage lawn","KHQR accepted","FPCS express"]', 48, 'FREE_48H', 'Iconic heritage estate in the heart of Siem Reap with lush tropical grounds.', 'grand', 'LIVE'),
-        ('htl_mekong', 'org_mori', 'mekong-house-phnom-penh', 'Mekong Peninsula Hotel', 'Phnom Penh', 'Cambodia', 11.5681, 104.9317, 'Asia/Phnom_Penh', 'USD', 4.88, 94, '["Fast Wi-Fi","Riverfront terrace","KHQR accepted","FPCS express"]', 24, 'MODERATE_24H', 'Panoramic riverfront suites overlooking the Mekong & Tonle Sap confluence.', 'mekong', 'LIVE'),
-        ('htl_kampot', 'org_mori', 'kampot-river-lodge', 'Kampot River Lodge', 'Kampot', 'Cambodia', 10.6104, 104.1815, 'Asia/Phnom_Penh', 'USD', 4.90, 76, '["Fast Wi-Fi","River kayak","KHQR accepted","FPCS express"]', 48, 'FREE_48H', 'Peaceful riverside bungalows overlooking Bokor Mountain and the Kampot River.', 'kampot', 'LIVE')
+        ('htl_angkor', 'org_mori', 'angkor-pavilion-siem-reap', 'Romdoul Hotel', 'Siem Reap', 'Cambodia', 13.3633, 103.8564, 'Asia/Phnom_Penh', 'USD', 4.94, 168, '["Fast Wi-Fi","Saltwater pool","KHQR accepted","FPCS express"]', 48, 'FREE_48H', 'A serene boutique hotel in Siem Reap with Khmer wooden balconies, saltwater pool, and warm Cambodian hospitality.', 'angkor', 'LIVE')
       ON CONFLICT DO NOTHING
     `)
 
     await tx.query(`
       INSERT INTO room_types (id, hotel_id, name, max_occupancy, total_units, base_rate_cents, meal_plan, amenities_json, color_token)
       VALUES
-        ('rm_angkor_courtyard', 'htl_angkor', 'Khmer Executive Suite', 2, 6, 16500, 'BREAKFAST_INCLUDED', '["Saltwater pool","Fast Wi-Fi"]', 'room-sage'),
-        ('rm_angkor_villa', 'htl_angkor', 'Heritage Balcony King', 4, 3, 24000, 'HALF_BOARD', '["Garden balcony","Tuk-tuk pickup"]', 'room-amber'),
-        ('rm_grand_suite', 'htl_grand', 'Royal Garden Suite', 2, 4, 29500, 'BREAKFAST_INCLUDED', '["Heritage lawn","Breakfast"]', 'room-sage'),
-        ('rm_mekong_river', 'htl_mekong', 'Mekong River Studio', 2, 5, 14500, 'BREAKFAST_INCLUDED', '["River view","Fast Wi-Fi"]', 'room-blue'),
-        ('rm_kampot_bungalow', 'htl_kampot', 'Riverside Bungalow', 2, 2, 11800, 'BREAKFAST_INCLUDED', '["River kayak","Breakfast"]', 'room-amber')
+        ('rm_angkor_courtyard', 'htl_angkor', 'Mondulkiri Garden Suite', 2, 6, 16500, 'BREAKFAST_INCLUDED', '["1 Double bed","Saltwater pool","Fast Wi-Fi"]', 'room-sage'),
+        ('rm_angkor_villa', 'htl_angkor', 'Battambang Heritage Suite', 4, 4, 24000, 'HALF_BOARD', '["2 Double beds","Garden balcony","Tuk-tuk pickup"]', 'room-amber'),
+        ('rm_angkor_pool_villa', 'htl_angkor', 'Siem Reap Pool Villa', 2, 2, 34500, 'BREAKFAST_INCLUDED', '["1 Double bed","Private pool","Butler service"]', 'room-sage'),
+        ('rm_angkor_lotus_bungalow', 'htl_angkor', 'Kampot Riverside Bungalow', 2, 4, 19500, 'BREAKFAST_INCLUDED', '["1 Double bed","Lotus deck","Breakfast"]', 'room-amber'),
+        ('rm_angkor_horizon_suite', 'htl_angkor', 'Phnom Penh Horizon Suite', 4, 4, 21500, 'ROOM_ONLY', '["2 Double beds","Panoramic view","Soaking tub"]', 'room-blue'),
+        ('rm_angkor_garden_twin', 'htl_angkor', 'Kep Courtyard Deluxe', 1, 5, 14500, 'ROOM_ONLY', '["1 Single bed","Garden view","Fast Wi-Fi"]', 'room-sage')
       ON CONFLICT DO NOTHING
     `)
 
@@ -154,18 +201,20 @@ export async function ensurePgSeeded(): Promise<{ seeded: boolean; hotelCount: n
       VALUES
         ('rp_angkor_courtyard', 'rm_angkor_courtyard', 'Cambodia Flexible (10% VAT + 2% Accom)', 'BREAKFAST_INCLUDED', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE),
         ('rp_angkor_villa', 'rm_angkor_villa', 'Heritage Half-Board Rate', 'HALF_BOARD', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE),
-        ('rp_grand_suite', 'rm_grand_suite', 'Grand Heritage Rate', 'BREAKFAST_INCLUDED', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE),
-        ('rp_mekong_river', 'rm_mekong_river', 'Riverside Business Rate', 'BREAKFAST_INCLUDED', 'MODERATE_24H', 3, 1000, 1200, 1000, 200, 600, TRUE),
-        ('rp_kampot_bungalow', 'rm_kampot_bungalow', 'Kampot Flexible (10% VAT + 2% Accom)', 'BREAKFAST_INCLUDED', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE)
+        ('rp_angkor_pool_villa', 'rm_angkor_pool_villa', 'Pavilion Villa Rate (10% VAT + 2% Accom)', 'BREAKFAST_INCLUDED', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE),
+        ('rp_angkor_lotus_bungalow', 'rm_angkor_lotus_bungalow', 'Lotus Sanctuary Rate (10% VAT + 2% Accom)', 'BREAKFAST_INCLUDED', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE),
+        ('rp_angkor_horizon_suite', 'rm_angkor_horizon_suite', 'Horizon Flexible (10% VAT + 2% Accom)', 'ROOM_ONLY', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE),
+        ('rp_angkor_garden_twin', 'rm_angkor_garden_twin', 'Garden Flexible (10% VAT + 2% Accom)', 'ROOM_ONLY', 'FREE_48H', 3, 1000, 1200, 1000, 200, 600, TRUE)
       ON CONFLICT DO NOTHING
     `)
 
     const rooms = [
       { id: 'rm_angkor_courtyard', units: 6, rate: 16500 },
-      { id: 'rm_angkor_villa', units: 3, rate: 24000 },
-      { id: 'rm_grand_suite', units: 4, rate: 29500 },
-      { id: 'rm_mekong_river', units: 5, rate: 14500 },
-      { id: 'rm_kampot_bungalow', units: 2, rate: 11800 },
+      { id: 'rm_angkor_villa', units: 4, rate: 24000 },
+      { id: 'rm_angkor_pool_villa', units: 2, rate: 34500 },
+      { id: 'rm_angkor_lotus_bungalow', units: 4, rate: 19500 },
+      { id: 'rm_angkor_horizon_suite', units: 4, rate: 21500 },
+      { id: 'rm_angkor_garden_twin', units: 5, rate: 14500 },
     ]
     for (let offset = 0; offset < 45; offset++) {
       const dateStr = addDays('2026-12-20', offset)
@@ -199,10 +248,10 @@ export async function ensurePgSeeded(): Promise<{ seeded: boolean; hotelCount: n
         subtotal_cents, discount_cents, tax_cents, vat_cents, accommodation_tax_cents, fee_cents, total_cents,
         voucher_qr_payload, fpcs_status, room_number, housekeeping_status
       ) VALUES
-        ('bkg_completed_1', 'TH-48210', 'usr_guest_avery', 'org_mori', 'htl_grand', 'rm_grand_suite', 'rp_grand_suite', '2026-12-10', '2026-12-12', 2, 2, 1, 'COMPLETED', 'USD', 59000, 0, 7080, 5900, 1180, 3540, 69620, 'STAYWISE:TH-48210:htl_grand:COMPLETED', 'CHECKED_OUT', '102', 'CLEAN'),
-        ('bkg_confirmed_1', 'TH-48291', 'usr_guest_sofia', 'org_mori', 'htl_mekong', 'rm_mekong_river', 'rp_mekong_river', '2026-12-24', '2026-12-28', 4, 2, 1, 'CONFIRMED', 'USD', 58000, 5800, 6264, 5220, 1044, 3132, 61596, 'STAYWISE:TH-48291:htl_mekong:CONFIRMED', 'PENDING', NULL, 'CLEAN'),
-        ('bkg_checkedin_1', 'TH-48287', 'usr_guest_luca', 'org_mori', 'htl_kampot', 'rm_kampot_bungalow', 'rp_kampot_bungalow', '2026-12-23', '2026-12-26', 3, 2, 1, 'CHECKED_IN', 'USD', 35400, 3540, 3823, 3186, 637, 1912, 37595, 'STAYWISE:TH-48287:htl_kampot:CHECKED_IN', 'REGISTERED', '105', 'INSPECTED'),
-        ('bkg_kh_1', 'TH-51024', 'usr_guest_avery', 'org_mori', 'htl_angkor', 'rm_angkor_courtyard', 'rp_angkor_courtyard', '2026-12-25', '2026-12-28', 3, 2, 1, 'CONFIRMED', 'USD', 49500, 4950, 5346, 4455, 891, 2673, 52569, 'STAYWISE:TH-51024:htl_angkor:CONFIRMED', 'REGISTERED', '204', 'INSPECTED')
+        ('bkg_completed_1', 'TH-48210', 'usr_guest_avery', 'org_mori', 'htl_angkor', 'rm_angkor_pool_villa', 'rp_angkor_pool_villa', '2026-12-10', '2026-12-12', 2, 2, 1, 'COMPLETED', 'USD', 59000, 0, 7080, 5900, 1180, 3540, 69620, 'ROMDOUL:TH-48210:htl_angkor:COMPLETED', 'CHECKED_OUT', '102', 'CLEAN'),
+        ('bkg_confirmed_1', 'TH-48291', 'usr_guest_sofia', 'org_mori', 'htl_angkor', 'rm_angkor_horizon_suite', 'rp_angkor_horizon_suite', '2026-12-24', '2026-12-28', 4, 2, 1, 'CONFIRMED', 'USD', 58000, 5800, 6264, 5220, 1044, 3132, 61596, 'ROMDOUL:TH-48291:htl_angkor:CONFIRMED', 'PENDING', NULL, 'CLEAN'),
+        ('bkg_checkedin_1', 'TH-48287', 'usr_guest_luca', 'org_mori', 'htl_angkor', 'rm_angkor_lotus_bungalow', 'rp_angkor_lotus_bungalow', '2026-12-23', '2026-12-26', 3, 2, 1, 'CHECKED_IN', 'USD', 35400, 3540, 3823, 3186, 637, 1912, 37595, 'ROMDOUL:TH-48287:htl_angkor:CHECKED_IN', 'REGISTERED', '105', 'INSPECTED'),
+        ('bkg_kh_1', 'TH-51024', 'usr_guest_avery', 'org_mori', 'htl_angkor', 'rm_angkor_courtyard', 'rp_angkor_courtyard', '2026-12-25', '2026-12-28', 3, 2, 1, 'CONFIRMED', 'USD', 49500, 4950, 5346, 4455, 891, 2673, 52569, 'ROMDOUL:TH-51024:htl_angkor:CONFIRMED', 'REGISTERED', '204', 'INSPECTED')
       ON CONFLICT DO NOTHING
     `)
 
@@ -247,7 +296,7 @@ export async function ensurePgSeeded(): Promise<{ seeded: boolean; hotelCount: n
 
     await tx.query(`
       INSERT INTO reviews (id, booking_id, hotel_id, user_id, rating, comment, moderated_status)
-      VALUES ('rev_seed_1', 'bkg_confirmed_1', 'htl_mekong', 'usr_guest_sofia', 5, 'Stunning sunset over the Mekong River, seamless Bakong KHQR payment, and very warm Cambodian hospitality.', 'PUBLISHED')
+      VALUES ('rev_seed_1', 'bkg_confirmed_1', 'htl_angkor', 'usr_guest_sofia', 5, 'Stunning sanctuary in Siem Reap, seamless Bakong KHQR payment, and very warm Cambodian hospitality.', 'PUBLISHED')
       ON CONFLICT DO NOTHING
     `)
 

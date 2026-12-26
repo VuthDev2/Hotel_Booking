@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ArrowLeft, Bell, CalendarDays, CheckCircle2, Clock3, Coffee, CreditCard,
-  Heart, MapPin, QrCode, Search, ShieldCheck, SlidersHorizontal,
-  Sparkles, Star, TicketCheck, UserRound, Wifi, X,
+  ArrowLeft, Bell, CalendarDays, CheckCircle2, ChevronDown, ChevronUp, Clock3, Coffee, CreditCard,
+  FileText, Heart, MapPin, Minus, Plus, QrCode, Search, Share2, ShieldCheck, SlidersHorizontal,
+  Sparkles, Star, Tag, TicketCheck, UserRound, Wifi, X,
 } from 'lucide-react'
 import { ensureApiSession, getTelegramWebApp, initTelegramMiniApp } from '@/lib/telegram/webapp'
 import { QrPass } from '@/components/hotel/qr-pass'
+import { ROMDOUL_25_ROOMS } from '@/lib/hotel/rooms-25'
 
 type Tab = 'Explore' | 'Search' | 'Trips' | 'Profile'
 
@@ -100,6 +101,122 @@ function formatCents(cents: number, currency = 'USD') {
   }).format(cents / 100)
 }
 
+function formatShortDate(dateStr: string): string {
+  const parts = dateStr.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
+
+function getNightCount(checkInStr: string, checkOutStr: string): number {
+  const d1 = Date.parse(`${checkInStr}T00:00:00Z`)
+  const d2 = Date.parse(`${checkOutStr}T00:00:00Z`)
+  if (Number.isNaN(d1) || Number.isNaN(d2) || d2 <= d1) return 1
+  return Math.max(1, Math.round((d2 - d1) / 86_400_000))
+}
+
+function availabilityLabel(units: number): { label: string; tone: 'ok' | 'low' | 'out' } {
+  if (units <= 0) return { label: 'Sold out', tone: 'out' }
+  if (units === 1) return { label: 'Last room', tone: 'low' }
+  if (units === 2) return { label: 'Last 2 rooms', tone: 'low' }
+  return { label: 'Available', tone: 'ok' }
+}
+
+function getRoomPhoto(roomId: string, idx: number): string {
+  const map: Record<string, string> = {
+    rm_angkor_pool_villa: '/images/romdoul-siem-reap-villa.jpg',
+    rm_angkor_villa: '/images/romdoul-battambang-suite.jpg',
+    rm_angkor_horizon_suite: '/images/romdoul-phnom-penh-suite.jpg',
+    rm_angkor_lotus_bungalow: '/images/romdoul-kampot-bungalow.jpg',
+    rm_angkor_courtyard: '/images/romdoul-mondulkiri-suite.jpg',
+    rm_angkor_garden_twin: '/images/romdoul-kep-deluxe.jpg',
+  }
+  if (map[roomId]) return map[roomId]
+  const fallback = [
+    '/images/romdoul-siem-reap-villa.jpg',
+    '/images/romdoul-battambang-suite.jpg',
+    '/images/romdoul-phnom-penh-suite.jpg',
+    '/images/romdoul-kampot-bungalow.jpg',
+    '/images/romdoul-mondulkiri-suite.jpg',
+    '/images/romdoul-kep-deluxe.jpg',
+  ]
+  return fallback[idx % fallback.length]
+}
+
+function getRoomCooling(roomId: string): 'AIRCON' | 'FAN' {
+  return roomId === 'rm_angkor_garden_twin' || roomId === 'rm_angkor_lotus_bungalow'
+    ? 'FAN'
+    : 'AIRCON'
+}
+
+function getRoomCoolingLabel(roomId: string): string {
+  return getRoomCooling(roomId) === 'FAN' ? 'Fan' : 'Aircon'
+}
+
+function getRoomBedCategory(roomId: string, maxOcc: number): 'SINGLE' | 'DOUBLE' {
+  return roomId === 'rm_angkor_garden_twin' || maxOcc <= 1 ? 'SINGLE' : 'DOUBLE'
+}
+
+function getRoomBedLabel(roomId: string, maxOcc: number): string {
+  const map: Record<string, string> = {
+    rm_angkor_garden_twin: '1 Single bed',
+    rm_angkor_courtyard: '1 Double bed',
+    rm_angkor_lotus_bungalow: '1 Double bed',
+    rm_angkor_pool_villa: '1 Double bed',
+    rm_angkor_villa: '2 Double beds',
+    rm_angkor_horizon_suite: '2 Double beds',
+  }
+  return map[roomId] || (maxOcc <= 1 ? '1 Single bed' : maxOcc >= 3 ? '2 Double beds' : '1 Double bed')
+}
+
+function getRoomViewBadge(roomId: string, idx: number): string {
+  const map: Record<string, string> = {
+    rm_angkor_courtyard: 'Garden view',
+    rm_angkor_villa: 'Heritage balcony',
+    rm_angkor_pool_villa: 'Private pool',
+    rm_angkor_lotus_bungalow: 'Lotus pond',
+    rm_angkor_horizon_suite: 'Panoramic view',
+    rm_angkor_garden_twin: 'Courtyard',
+  }
+  if (map[roomId]) return map[roomId]
+  return idx % 3 === 0 ? 'Pool view' : idx % 3 === 1 ? 'Garden view' : 'Courtyard'
+}
+
+const PROPERTY_HIGHLIGHTS = [
+  {
+    id: 'suites',
+    eyebrow: 'SANCTUARY',
+    title: 'Suites & Villas',
+    subtitle: 'Private terraces & teak interiors',
+    photo: '/images/romdoul-mondulkiri-suite.jpg',
+    action: 'SUITES' as const,
+  },
+  {
+    id: 'garden',
+    eyebrow: 'POOL & GARDEN',
+    title: 'Private Pool Villas',
+    subtitle: 'Emerald plunge pools & frangipani',
+    photo: '/images/romdoul-siem-reap-villa.jpg',
+    action: 'GALLERY' as const,
+  },
+  {
+    id: 'lotus',
+    eyebrow: 'WATERFRONT',
+    title: 'Lotus Bungalows',
+    subtitle: 'Tranquil decks above the lily pond',
+    photo: '/images/romdoul-kampot-bungalow.jpg',
+    action: 'GALLERY' as const,
+  },
+  {
+    id: 'horizon',
+    eyebrow: 'MORNING VIEW',
+    title: 'Horizon Suites',
+    subtitle: 'Warm timber & golden-hour light',
+    photo: '/images/romdoul-phnom-penh-suite.jpg',
+    action: 'BREAKFAST' as const,
+  },
+]
+
 function formatCountdown(msLeft: number): string {
   if (msLeft <= 0) return '00:00'
   const totalSec = Math.floor(msLeft / 1000)
@@ -122,6 +239,12 @@ export default function GuestBookingApp() {
   const [sort, setSort] = useState('recommended')
   const [promoCode, setPromoCode] = useState('')
   const [mealFilter, setMealFilter] = useState('')
+  const [freeCancelFilter, setFreeCancelFilter] = useState(false)
+  const [bedFilter, setBedFilter] = useState<'ALL' | 'SINGLE' | 'DOUBLE'>('ALL')
+  const [coolingFilter, setCoolingFilter] = useState<'ALL' | 'AIRCON' | 'FAN'>('ALL')
+  const [maxPriceFilter, setMaxPriceFilter] = useState<number>(0) // 0 = any price
+  const [searchViewMode, setSearchViewMode] = useState<'ALL_25' | 'CATEGORIES'>('ALL_25')
+  const [conflictError, setConflictError] = useState<{ roomId: string; roomName: string; message: string } | null>(null)
 
   const [hotels, setHotels] = useState<SearchHotel[]>([])
   const [flagshipRooms, setFlagshipRooms] = useState<RoomDetail[]>([])
@@ -131,8 +254,18 @@ export default function GuestBookingApp() {
   const [selectedHotel, setSelectedHotel] = useState<SearchHotel | null>(null)
   const [hotelRooms, setHotelRooms] = useState<RoomDetail[]>([])
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
+  const [detailRatePlan, setDetailRatePlan] = useState<'ROOM_ONLY' | 'BREAKFAST_INCLUDED'>('ROOM_ONLY')
   const [galleryIdx, setGalleryIdx] = useState(0)
+  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [homeCategory, setHomeCategory] = useState<'ALL' | 'BREAKFAST' | 'SUITES'>('ALL')
   const [specialRequest, setSpecialRequest] = useState('Standard arrival')
+  const [guestPhone, setGuestPhone] = useState('')
+  const [arrivalWindow, setArrivalWindow] = useState('2:00 PM – 4:00 PM')
+  const [needTaxInvoice, setNeedTaxInvoice] = useState(false)
+  const [acceptedPolicy, setAcceptedPolicy] = useState(true)
+  const [promoOptIn, setPromoOptIn] = useState(true)
+  const [lastHoldTarget, setLastHoldTarget] = useState<{ room: RoomDetail; hotel: SearchHotel } | null>(null)
+  const [pendingStartParam, setPendingStartParam] = useState<string | null>(null)
   const [cancelTarget, setCancelTarget] = useState<GuestBooking | null>(null)
 
   const [activeHold, setActiveHold] = useState<{
@@ -150,7 +283,12 @@ export default function GuestBookingApp() {
   const [toast, setToast] = useState<string | null>(null)
 
   const [bookings, setBookings] = useState<GuestBooking[]>([])
-  const [bookingFilter, setBookingFilter] = useState<'ALL' | 'ACTIVE' | 'PAST'>('ALL')
+  const [bookingFilter, setBookingFilter] = useState<'ALL' | 'ACTIVE' | 'PAST'>('ACTIVE')
+  const [showExpired, setShowExpired] = useState(false)
+  const [expandedPriceIds, setExpandedPriceIds] = useState<Record<string, boolean>>({})
+  const [promoExpanded, setPromoExpanded] = useState(false)
+  const [savedSheetOpen, setSavedSheetOpen] = useState(false)
+  const [receiptBooking, setReceiptBooking] = useState<GuestBooking | null>(null)
   const [voucherBooking, setVoucherBooking] = useState<GuestBooking | null>(null)
   const [modifyTarget, setModifyTarget] = useState<GuestBooking | null>(null)
   const [modCheckIn, setModCheckIn] = useState('')
@@ -198,7 +336,14 @@ export default function GuestBookingApp() {
   }, [])
 
   useEffect(() => {
-    initTelegramMiniApp()
+    const mini = initTelegramMiniApp()
+    if (mini.startParam) {
+      if (mini.startParam.startsWith('promo_')) {
+        setPromoCode(mini.startParam.slice(6).toUpperCase())
+      } else {
+        setPendingStartParam(mini.startParam)
+      }
+    }
     const tgUser = getTelegramWebApp()?.initDataUnsafe?.user
     if (tgUser?.first_name) {
       setGuestFirstName(tgUser.first_name)
@@ -208,6 +353,51 @@ export default function GuestBookingApp() {
       fetchBookings(t)
     })
   }, [fetchBookings])
+
+  useEffect(() => {
+    if (!pendingStartParam) return
+    if (pendingStartParam.startsWith('booking_') && bookings.length > 0) {
+      const ref = pendingStartParam.slice(8).toUpperCase()
+      const match = bookings.find((b) => b.reference_code.toUpperCase() === ref)
+      if (match) {
+        setTab('Trips')
+        setVoucherBooking(match)
+        setPendingStartParam(null)
+      }
+    } else if (pendingStartParam.startsWith('hotel_') && hotels.length > 0) {
+      const slug = pendingStartParam.slice(6)
+      const match = hotels.find((h) => h.slug === slug) || hotels[0]
+      if (match) {
+        setPendingStartParam(null)
+        void openHotelDetail(match)
+      }
+    }
+  }, [pendingStartParam, bookings, hotels])
+
+  useEffect(() => {
+    const tg = getTelegramWebApp()
+    if (!tg?.BackButton) return
+    const hasOverlay = Boolean(galleryOpen || activeHold || selectedHotel || voucherBooking || searchOpen || cancelTarget || modifyTarget || reviewTarget)
+    if (!hasOverlay) {
+      tg.BackButton.hide()
+      return
+    }
+    const onBack = () => {
+      if (galleryOpen) setGalleryOpen(false)
+      else if (activeHold) setActiveHold(null)
+      else if (selectedHotel) setSelectedHotel(null)
+      else if (voucherBooking) setVoucherBooking(null)
+      else if (searchOpen) setSearchOpen(false)
+      else if (cancelTarget) setCancelTarget(null)
+      else if (modifyTarget) setModifyTarget(null)
+      else if (reviewTarget) setReviewTarget(null)
+    }
+    tg.BackButton.show()
+    tg.BackButton.onClick(onBack)
+    return () => {
+      tg.BackButton?.offClick(onBack)
+    }
+  }, [galleryOpen, activeHold, selectedHotel, voucherBooking, searchOpen, cancelTarget, modifyTarget, reviewTarget])
 
   const flagshipHotel = hotels[0] || null
 
@@ -318,12 +508,23 @@ export default function GuestBookingApp() {
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
+        if (res.status === 409) {
+          setConflictError({
+            roomId: targetRoom.id,
+            roomName: targetRoom.name,
+            message: data.error || 'Another guest just placed a hold on this room.',
+          })
+          if (targetHotel.slug) fetchFlagshipRooms(targetHotel.slug)
+          return
+        }
         showToast(data.error || `Unable to hold room (${res.status})`)
         return
       }
+      setConflictError(null)
       const b = data.booking
       const serverNowMs = Date.parse(b.server_now)
       setClockOffsetMs(serverNowMs - Date.now())
+      setLastHoldTarget({ room: targetRoom, hotel: targetHotel })
       setActiveHold({
         id: b.id,
         reference_code: b.reference_code,
@@ -531,13 +732,14 @@ export default function GuestBookingApp() {
     <main className="mint-guest-shell">
       <div className="guest-site-intro">
         <div className="guest-site-brand">
-          <span><Sparkles size={16} /></span>staywise.
+          <span className="romdoul-logo-tile"><img src="/images/romdoul-emblem.png" alt="Romdoul Hotel emblem" /></span>
+          Romdoul Hotel
         </div>
         <p>Thoughtful stays,<br /><em>made simple.</em></p>
-        <small>Telegram Mini App · Live PostgreSQL 19 inventory, atomic room holds, and Bakong KHQR.</small>
+        <small>Siem Reap · Cambodia · Direct booking, instant confirmation, and Bakong KHQR.</small>
       </div>
 
-      <section className="mint-phone-frame" aria-label="Staywise guest booking app">
+      <section className="mint-phone-frame" aria-label="Romdoul Hotel guest booking app">
         {toast && (
           <div className="mint-toast">
             <CheckCircle2 size={15} />
@@ -547,385 +749,874 @@ export default function GuestBookingApp() {
 
         {tab === 'Explore' && (
           <div className="mint-scroll">
-            <div className="mint-top-wash">
-              <header className="mint-header">
-                <div className="mint-brand-lockup">
-                  <span className="mint-brand-eyebrow">SIEM REAP · CAMBODIA</span>
-                  <strong>{flagshipHotel?.name || t.heroTitle}</strong>
+            <div className="ref-header-band">
+              <header className="ref-top-bar">
+                <div className="ref-user-meta">
+                  <div className="ref-brand-badge" aria-label="Romdoul Hotel">
+                    <img src="/images/romdoul-emblem.png" alt="Romdoul Hotel" />
+                  </div>
+                  <div className="ref-brand-copy">
+                    <span className="ref-brand-wordmark">ROMDOUL HOTEL</span>
+                    <small><MapPin size={10} /> {flagshipHotel ? `${flagshipHotel.city}, ${flagshipHotel.country}` : 'Siem Reap, Cambodia'}</small>
+                  </div>
                 </div>
                 <div className="mint-header-actions">
                   <button
-                    className="mint-currency-pill"
+                    className="ref-ghost-pill"
                     onClick={() => setLang((l) => (l === 'en' ? 'km' : 'en'))}
                     aria-label="Toggle language"
                   >
                     {lang === 'en' ? 'EN' : 'ខ្មែរ'}
                   </button>
                   <button
-                    className="mint-currency-pill"
+                    className="ref-ghost-pill"
                     onClick={() => setCurrency((c) => (c === 'USD' ? 'KHR' : 'USD'))}
                     aria-label="Toggle currency"
                   >
                     {currency === 'USD' ? '$ USD' : '៛ KHR'}
                   </button>
-                  <button className="mint-circle-btn" onClick={() => setTab('Trips')} aria-label="Bookings">
-                    <Bell size={17} />
+                  <button className="ref-bell-btn" onClick={() => setTab('Trips')} aria-label="Bookings">
+                    <Bell size={15} />
                     {bookings.some((b) => b.status === 'CONFIRMED') && <i />}
                   </button>
                 </div>
               </header>
 
-              <div className="mint-hero-card mint-hero-editorial">
-                <div className="mint-hero-top-row">
-                  <span className="mint-resort-badge">
-                    <Star size={11} fill="#fbbf24" color="#fbbf24" />
-                    <span>{flagshipHotel ? `${flagshipHotel.rating.toFixed(1)} (${flagshipHotel.review_count})` : '4.9'}</span>
-                  </span>
-                  <span className="mint-resort-badge">
-                    <MapPin size={11} />
-                    <span>{flagshipHotel ? `${flagshipHotel.city}, ${flagshipHotel.country}` : 'Siem Reap'}</span>
-                  </span>
+              <div className="ref-greeting">
+                <div>
+                  <strong>{t.hi}, {guestFirstName}</strong>
+                  <small>Direct boutique stay · Best rate guaranteed</small>
                 </div>
-                <div className="mint-hero-copy" style={{ textAlign: 'left', padding: '8px 4px 2px' }}>
-                  <h1>{t.hi}, {guestFirstName}</h1>
-                  <p style={{ margin: '0 0 10px' }}>{t.heroSub}</p>
-                </div>
+                {promoCode.trim() && (
+                  <small className="ref-promo-active-pill"><Tag size={10} /> {promoCode.trim()}</small>
+                )}
               </div>
 
-              <button className="mint-stay-selector-card" onClick={() => setSearchOpen(true)}>
-                <div>
-                  <small>STAY DATES</small>
-                  <strong>{checkIn.slice(5)} → {checkOut.slice(5)}</strong>
-                </div>
-                <div className="mint-stay-divider" />
-                <div>
-                  <small>GUESTS</small>
-                  <strong>{guests} {guests === 1 ? 'Guest' : 'Guests'}</strong>
-                </div>
-                <span className="mint-stay-cta">{t.exploreNow}</span>
-              </button>
+              <div className="ref-search-row">
+                <button className="ref-search-pill" onClick={() => setSearchOpen(true)}>
+                  <CalendarDays size={15} />
+                  <span className="tabular-nums">{formatShortDate(checkIn)} – {formatShortDate(checkOut)} · {guests} {guests === 1 ? 'guest' : 'guests'}</span>
+                </button>
+                <button className="ref-filter-square" onClick={() => setSearchOpen(true)} aria-label="Edit dates and guests">
+                  <SlidersHorizontal size={16} />
+                </button>
+              </div>
             </div>
 
-            <div className="mint-signatures-grid">
-              {[
-                { icon: <Sparkles size={15} />, label: 'Saltwater Pool' },
-                { icon: <Coffee size={15} />, label: 'Khmer Breakfast' },
-                { icon: <Wifi size={15} />, label: 'Fiber Wi-Fi' },
-                { icon: <ShieldCheck size={15} />, label: 'Free 48h Cancel' },
-              ].map((item) => (
-                <div key={item.label} className="mint-signature-tile">
-                  {item.icon}
-                  <span>{item.label}</span>
-                </div>
-              ))}
+            <div className="mint-section" style={{ paddingTop: 18 }}>
+              <div className="mint-section-head">
+                <h2>The Sanctuary</h2>
+                <button onClick={() => setGalleryOpen(true)}>Gallery</button>
+              </div>
+
+              <div className="ref-popular-scroll">
+                {PROPERTY_HIGHLIGHTS.map((item) => (
+                  <article
+                    className="ref-highlight-card"
+                    key={item.id}
+                    style={{ backgroundImage: `linear-gradient(180deg, rgb(14 32 26 / 8%) 34%, rgb(14 32 26 / 88%) 100%), url('${item.photo}')` }}
+                    onClick={() => {
+                      if (item.action === 'SUITES') {
+                        setHomeCategory('SUITES')
+                        document.getElementById('rooms-and-suites')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      } else if (item.action === 'BREAKFAST') {
+                        setHomeCategory('BREAKFAST')
+                        document.getElementById('rooms-and-suites')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      } else {
+                        setGalleryOpen(true)
+                      }
+                    }}
+                  >
+                    <div className="ref-popular-bottom">
+                      <span className="rmd-highlight-eyebrow">{item.eyebrow}</span>
+                      <strong>{item.title}</strong>
+                      <small>{item.subtitle}</small>
+                    </div>
+                  </article>
+                ))}
+              </div>
             </div>
 
-            <div className="mint-section">
+            <div className="mint-section" id="rooms-and-suites" style={{ paddingTop: 20 }}>
               <div className="mint-section-head">
                 <h2>{t.featured}</h2>
-                <button onClick={() => setTab('Search')}>{t.viewAll}</button>
+                <button onClick={() => setTab('Search')}>Availability</button>
               </div>
-              <div style={{ display: 'grid', gap: 14 }}>
+              <div className="ref-cat-row">
+                {[
+                  { id: 'ALL' as const, label: 'All Rooms' },
+                  { id: 'BREAKFAST' as const, label: 'Breakfast Included' },
+                  { id: 'SUITES' as const, label: 'Suites & Villas' },
+                ].map((cat) => (
+                  <button
+                    key={cat.id}
+                    className={homeCategory === cat.id ? 'active' : ''}
+                    onClick={() => setHomeCategory(cat.id)}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="ref-compact-list">
                 {loadingSearch && flagshipRooms.length === 0 ? (
                   [1, 2].map((n) => (
-                    <div className="mint-rate-card" key={n} style={{ height: 180, background: '#f1f5f9' }} />
+                    <div className="ref-compact-card ref-skeleton-card" key={n} />
                   ))
-                ) : !flagshipHotel || flagshipRooms.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: '#64748b', padding: '12px 0' }}>
-                    Loading resort suites…{' '}
-                    <button onClick={fetchHotels} style={{ border: 0, background: 'none', color: '#059669', fontWeight: 600, cursor: 'pointer' }}>
-                      Retry
-                    </button>
-                  </div>
                 ) : (
-                  flagshipRooms.map((room, idx) => {
-                    const roomPhoto =
-                      idx % 3 === 0
-                        ? '/images/real-siem-reap-suite.jpg'
-                        : idx % 3 === 1
-                          ? '/images/real-siem-reap-hotel.jpg'
-                          : '/images/real-grand-angkor.jpg'
-                    return (
-                      <article className="mint-room-home-card" key={room.id}>
-                        <div
-                          className="mint-room-home-img"
-                          style={{ backgroundImage: `linear-gradient(180deg, rgb(15 23 42 / 5%) 40%, rgb(15 23 42 / 55%) 100%), url('${roomPhoto}')` }}
-                          onClick={() => openHotelDetail(flagshipHotel, room.id)}
-                        >
-                          <button
-                            className="mint-heart-btn"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              toggleFavorite(room.name)
-                            }}
-                            aria-label={`Save ${room.name}`}
-                          >
-                            <Heart size={15} fill={favorite.includes(room.name) ? '#ef4444' : 'none'} color={favorite.includes(room.name) ? '#ef4444' : '#fff'} />
-                          </button>
-                          <span className="mint-price-pill">
-                            {room.available_units > 0 ? `${room.available_units} left` : 'Sold out'}
-                          </span>
-                        </div>
-                        <div className="mint-room-home-body">
-                          <div className="mint-room-home-top">
+                  flagshipRooms
+                    .filter((r) => {
+                      if (homeCategory === 'BREAKFAST') return r.meal_plan === 'BREAKFAST_INCLUDED'
+                      if (homeCategory === 'SUITES') return r.max_occupancy >= 2
+                      return true
+                    })
+                    .map((room, idx) => {
+                      const roomPhoto = getRoomPhoto(room.id, idx)
+                      const nightlyBase = room.quote
+                        ? Math.round(room.quote.subtotalCents / Math.max(1, room.quote.nights))
+                        : flagshipHotel?.starting_nightly_cents ?? 16500
+                      const avail = availabilityLabel(room.available_units)
+                      return (
+                        <article className="ref-compact-card" key={room.id} onClick={() => flagshipHotel && openHotelDetail(flagshipHotel, room.id)}>
+                          <div className="ref-compact-thumb" style={{ backgroundImage: `url('${roomPhoto}')` }} />
+                          <div className="ref-compact-info">
                             <strong>{room.name}</strong>
                             <small>
-                              Up to {room.max_occupancy} guests · {room.meal_plan === 'BREAKFAST_INCLUDED' ? 'Breakfast included' : 'Room only'} · {flagshipHotel.cancellation_policy === 'FREE_48H' ? 'Free 48h cancel' : 'Flexible'}
+                              Up to {room.max_occupancy} · {room.meal_plan === 'BREAKFAST_INCLUDED' ? 'Breakfast incl.' : 'Room only'}
                             </small>
-                          </div>
-                          {room.quote?.discountReason && (
-                            <span className="mint-promo-tag">{room.quote.discountReason}</span>
-                          )}
-                          <div className="mint-room-home-foot">
-                            <div>
-                              <b>{room.quote ? formatCents(room.quote.totalCents, currency) : 'Unavailable'}</b>
-                              <span> / {room.quote?.nights ?? 1} nights · incl. tax</span>
-                            </div>
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button
-                                className="mint-outline-btn"
-                                onClick={() => openHotelDetail(flagshipHotel, room.id)}
-                              >
-                                {t.viewRooms}
-                              </button>
-                              <button
-                                className="mint-black-btn"
-                                disabled={busyAction || !room.bookable}
-                                onClick={() => handleCreateHold(room, flagshipHotel)}
-                              >
-                                {busyAction ? 'Holding...' : t.bookRoom}
-                              </button>
+                            <div className="ref-compact-meta-row">
+                              <span className={`rmd-avail-chip ${avail.tone}`}>{avail.label}</span>
+                              <span className="ref-compact-rating">
+                                <Star size={11} fill="#c9a646" color="#c9a646" />
+                                <span>{flagshipHotel ? flagshipHotel.rating.toFixed(1) : '4.9'}</span>
+                              </span>
                             </div>
                           </div>
-                        </div>
-                      </article>
-                    )
-                  })
+                          <div className="ref-compact-right">
+                            <button
+                              className="ref-mini-heart"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleFavorite(room.name)
+                              }}
+                              aria-label={`Save ${room.name}`}
+                            >
+                              <Heart size={14} fill={favorite.includes(room.name) ? '#b5493a' : 'none'} color={favorite.includes(room.name) ? '#b5493a' : '#8c857b'} />
+                            </button>
+                            <div className="ref-compact-price">
+                              <b className="tabular-nums">{formatCents(nightlyBase, currency)}<small> / night</small></b>
+                              <small className="tabular-nums">
+                                {room.quote ? `${formatCents(room.quote.totalCents, currency)} incl. taxes` : 'excl. taxes'}
+                              </small>
+                            </div>
+                          </div>
+                        </article>
+                      )
+                    })
                 )}
               </div>
             </div>
 
-            <div className="mint-direct-trust">
-              <ShieldCheck size={15} />
-              <span>Direct Resort Rate · Bakong KHQR &amp; Cards · Instant QR Check-in Pass</span>
+            <div className="rmd-home-trust-bar">
+              <span><CreditCard size={13} /> Bakong KHQR · USD &amp; KHR</span>
+              <i aria-hidden="true" />
+              <span><QrCode size={13} /> Instant QR Pass</span>
             </div>
           </div>
         )}
 
         {tab === 'Search' && (
           <div className="mint-scroll">
-            <header className="mint-search-header">
-              <button className="mint-circle-btn" onClick={() => setTab('Explore')} aria-label="Back">
-                <ArrowLeft size={17} />
-              </button>
-              <div>
-                <strong>Check Availability</strong>
-                <small>{flagshipHotel?.name || t.heroTitle}</small>
+            <header className="rmd-search-header">
+              <div className="rmd-search-brand">
+                <button className="rmd-header-emblem" onClick={() => setTab('Explore')} aria-label="Back to Home">
+                  <img src="/images/romdoul-emblem.png" alt="Romdoul Hotel" />
+                </button>
+                <div className="rmd-search-brand-copy">
+                  <strong>Romdoul Hotel</strong>
+                  <small>Siem Reap · Availability</small>
+                </div>
               </div>
-              <button className="mint-circle-btn" onClick={() => setSearchOpen(true)} aria-label="Promo code">
-                <SlidersHorizontal size={16} />
-              </button>
+              <div className="rmd-header-pills">
+                <button
+                  className="rmd-compact-toggle"
+                  onClick={() => setLang((l) => (l === 'en' ? 'km' : 'en'))}
+                  aria-label="Toggle language"
+                >
+                  {lang === 'en' ? 'EN' : 'ខ្មែរ'}
+                </button>
+                <button
+                  className="rmd-compact-toggle"
+                  onClick={() => setCurrency((c) => (c === 'USD' ? 'KHR' : 'USD'))}
+                  aria-label="Toggle currency"
+                >
+                  {currency === 'USD' ? '$ USD' : '៛ KHR'}
+                </button>
+              </div>
             </header>
 
-            <div className="mint-inline-search-card">
-              <div className="mint-inline-dates">
-                <label>
-                  <span>CHECK-IN</span>
-                  <input type="date" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} />
-                </label>
-                <label>
-                  <span>CHECK-OUT</span>
-                  <input type="date" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} />
-                </label>
+            <div className="rmd-search-controls">
+              <div className="rmd-chip-row">
+                <button className="rmd-date-chip" onClick={() => setSearchOpen(true)}>
+                  <CalendarDays size={14} />
+                  <span className="tabular-nums">{formatShortDate(checkIn)} – {formatShortDate(checkOut)}</span>
+                  <small className="tabular-nums">{getNightCount(checkIn, checkOut)}n</small>
+                </button>
+                <div className="rmd-guest-stepper" aria-label="Number of guests">
+                  <button
+                    type="button"
+                    onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                    aria-label="Decrease guests"
+                    disabled={guests <= 1}
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <span className="tabular-nums">{guests} {guests === 1 ? 'guest' : 'guests'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setGuests((g) => Math.min(6, g + 1))}
+                    aria-label="Increase guests"
+                    disabled={guests >= 6}
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
               </div>
-              <div className="mint-inline-meta">
-                <label>
-                  <span>GUESTS</span>
-                  <input type="number" min={1} max={6} value={guests} onChange={(e) => setGuests(Number(e.target.value) || 1)} />
-                </label>
-                <label>
-                  <span>PROMO</span>
-                  <input placeholder="WELCOME10" value={promoCode} onChange={(e) => setPromoCode(e.target.value.toUpperCase())} />
-                </label>
+
+              <div className="rmd-promo-row">
+                {promoExpanded ? (
+                  <div className="rmd-promo-inline">
+                    <Tag size={14} />
+                    <input
+                      autoFocus
+                      placeholder="Enter promo code (e.g. WELCOME10)"
+                      value={promoCode}
+                      onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                    />
+                    {promoCode && (
+                      <button type="button" onClick={() => setPromoCode('')} aria-label="Clear promo"><X size={14} /></button>
+                    )}
+                    <button type="button" className="rmd-promo-done" onClick={() => setPromoExpanded(false)}>Apply</button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`rmd-promo-pill${promoCode ? ' has-code' : ''}`}
+                    onClick={() => setPromoExpanded(true)}
+                  >
+                    <Tag size={13} />
+                    <span>{promoCode ? `Promo applied: ${promoCode}` : 'Add promo code'}</span>
+                  </button>
+                )}
               </div>
             </div>
 
-            <div className="mint-filter-row">
-              <button
-                className={!mealFilter && sort === 'recommended' ? 'active' : ''}
-                onClick={() => {
-                  setMealFilter('')
-                  setSort('recommended')
-                }}
-              >
-                All ({flagshipRooms.length})
-              </button>
-              <button
-                className={sort === 'price_asc' ? 'active' : ''}
-                onClick={() => setSort((s) => (s === 'price_asc' ? 'recommended' : 'price_asc'))}
-              >
-                Price ↑
-              </button>
-              <button
-                className={mealFilter === 'BREAKFAST_INCLUDED' ? 'active' : ''}
-                onClick={() => setMealFilter((m) => (m === 'BREAKFAST_INCLUDED' ? '' : 'BREAKFAST_INCLUDED'))}
-              >
-                Breakfast Included
-              </button>
+            <div className="rmd-filter-stack">
+              <div className="rmd-view-toggle-wrap">
+                <button
+                  type="button"
+                  className={searchViewMode === 'ALL_25' ? 'active' : ''}
+                  onClick={() => setSearchViewMode('ALL_25')}
+                >
+                  All 25 Rooms
+                </button>
+                <button
+                  type="button"
+                  className={searchViewMode === 'CATEGORIES' ? 'active' : ''}
+                  onClick={() => setSearchViewMode('CATEGORIES')}
+                >
+                  By Category ({flagshipRooms.length})
+                </button>
+              </div>
+              <div className="mint-filter-row rmd-filter-bar">
+                <button
+                  className={!mealFilter && !freeCancelFilter && bedFilter === 'ALL' && coolingFilter === 'ALL' && maxPriceFilter === 0 && sort === 'recommended' ? 'active' : ''}
+                  onClick={() => {
+                    setMealFilter('')
+                    setFreeCancelFilter(false)
+                    setBedFilter('ALL')
+                    setCoolingFilter('ALL')
+                    setMaxPriceFilter(0)
+                    setSort('recommended')
+                  }}
+                >
+                  All ({searchViewMode === 'ALL_25' ? ROMDOUL_25_ROOMS.length : flagshipRooms.length})
+                </button>
+                <button
+                  className={sort === 'price_asc' ? 'active' : ''}
+                  onClick={() => setSort((s) => (s === 'price_asc' ? 'recommended' : 'price_asc'))}
+                >
+                  Price ↑
+                </button>
+                <button
+                  className={sort === 'price_desc' ? 'active' : ''}
+                  onClick={() => setSort((s) => (s === 'price_desc' ? 'recommended' : 'price_desc'))}
+                >
+                  Price ↓
+                </button>
+                <button
+                  className={mealFilter === 'BREAKFAST_INCLUDED' ? 'active' : ''}
+                  onClick={() => setMealFilter((m) => (m === 'BREAKFAST_INCLUDED' ? '' : 'BREAKFAST_INCLUDED'))}
+                >
+                  Breakfast
+                </button>
+                <button
+                  className={freeCancelFilter ? 'active' : ''}
+                  onClick={() => setFreeCancelFilter((v) => !v)}
+                >
+                  Free Cancel
+                </button>
+              </div>
+
+              <div className="mint-filter-row rmd-filter-subrow" aria-label="Bed, cooling, and price filters">
+                <button className={bedFilter === 'SINGLE' ? 'active' : ''} onClick={() => setBedFilter((b) => (b === 'SINGLE' ? 'ALL' : 'SINGLE'))}>
+                  Single bed
+                </button>
+                <button className={bedFilter === 'DOUBLE' ? 'active' : ''} onClick={() => setBedFilter((b) => (b === 'DOUBLE' ? 'ALL' : 'DOUBLE'))}>
+                  Double bed
+                </button>
+                <button className={coolingFilter === 'AIRCON' ? 'active' : ''} onClick={() => setCoolingFilter((c) => (c === 'AIRCON' ? 'ALL' : 'AIRCON'))}>
+                  Aircon
+                </button>
+                <button className={coolingFilter === 'FAN' ? 'active' : ''} onClick={() => setCoolingFilter((c) => (c === 'FAN' ? 'ALL' : 'FAN'))}>
+                  Fan
+                </button>
+                <button className={maxPriceFilter === 17500 ? 'active' : ''} onClick={() => setMaxPriceFilter((p) => (p === 17500 ? 0 : 17500))}>
+                  ≤ $175/n
+                </button>
+                <button className={maxPriceFilter === 22000 ? 'active' : ''} onClick={() => setMaxPriceFilter((p) => (p === 22000 ? 0 : 22000))}>
+                  ≤ $220/n
+                </button>
+                <button className={maxPriceFilter === 30000 ? 'active' : ''} onClick={() => setMaxPriceFilter((p) => (p === 30000 ? 0 : 30000))}>
+                  ≤ $300/n
+                </button>
+              </div>
             </div>
+
+            {conflictError && (
+              <div className="rmd-conflict-banner" role="alert">
+                <div>
+                  <strong>409 · Room just held</strong>
+                  <p>{conflictError.roomName}: {conflictError.message}</p>
+                </div>
+                <div className="rmd-conflict-actions">
+                  <button
+                    type="button"
+                    className="rmd-conflict-retry"
+                    onClick={() => {
+                      const room = flagshipRooms.find((r) => r.id === conflictError.roomId)
+                      setConflictError(null)
+                      if (room && flagshipHotel) handleCreateHold(room, flagshipHotel)
+                      else if (flagshipHotel?.slug) fetchFlagshipRooms(flagshipHotel.slug)
+                    }}
+                  >
+                    Retry
+                  </button>
+                  <button type="button" className="rmd-conflict-dismiss" onClick={() => setConflictError(null)} aria-label="Dismiss alert">
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="mint-results-list">
-              {loadingSearch && flagshipRooms.length === 0 && (
-                <p style={{ fontSize: 13, color: '#6b7280', textAlign: 'center' }}>Checking room availability...</p>
-              )}
-              {flagshipRooms
-                .filter((r) => (!mealFilter ? true : r.meal_plan === mealFilter))
-                .slice()
-                .sort((a, b) =>
-                  sort === 'price_asc'
-                    ? (a.quote?.totalCents ?? Number.MAX_SAFE_INTEGER) - (b.quote?.totalCents ?? Number.MAX_SAFE_INTEGER)
-                    : 0
-                )
-                .map((room, idx) => {
-                  const roomPhoto =
-                    idx % 3 === 0
-                      ? '/images/real-siem-reap-suite.jpg'
-                      : idx % 3 === 1
-                        ? '/images/real-siem-reap-hotel.jpg'
-                        : '/images/real-grand-angkor.jpg'
-                  return (
-                    <article className="mint-result-card" key={room.id}>
-                      <div
-                        className="mint-result-img"
-                        style={{ backgroundImage: `linear-gradient(180deg, rgb(15 23 42 / 5%) 40%, rgb(15 23 42 / 55%) 100%), url('${roomPhoto}')`, backgroundSize: 'cover', backgroundPosition: 'center' }}
-                        onClick={() => flagshipHotel && openHotelDetail(flagshipHotel, room.id)}
-                      >
+              {loadingSearch && flagshipRooms.length === 0 ? (
+                [1, 2].map((n) => (
+                  <article className="rmd-skeleton-result" key={n} aria-hidden="true">
+                    <div className="rmd-skel-photo" />
+                    <div className="rmd-skel-line wide" />
+                    <div className="rmd-skel-line mid" />
+                    <div className="rmd-skel-foot">
+                      <div className="rmd-skel-line short" />
+                      <div className="rmd-skel-btn" />
+                    </div>
+                  </article>
+                ))
+              ) : (
+                (() => {
+                  const filteredRooms = flagshipRooms
+                    .filter((r) => (!mealFilter ? true : r.meal_plan === mealFilter))
+                    .filter(() => (!freeCancelFilter ? true : flagshipHotel?.cancellation_policy === 'FREE_48H'))
+                    .filter((r) => (bedFilter === 'ALL' ? true : getRoomBedCategory(r.id, r.max_occupancy) === bedFilter))
+                    .filter((r) => (coolingFilter === 'ALL' ? true : getRoomCooling(r.id) === coolingFilter))
+                    .filter((r) => {
+                      if (maxPriceFilter === 0) return true
+                      const nightly = r.quote
+                        ? Math.round(r.quote.subtotalCents / Math.max(1, r.quote.nights))
+                        : 0
+                      return nightly <= maxPriceFilter
+                    })
+                    .slice()
+                    .sort((a, b) => {
+                      if (sort === 'price_asc') {
+                        return (a.quote?.totalCents ?? Number.MAX_SAFE_INTEGER) - (b.quote?.totalCents ?? Number.MAX_SAFE_INTEGER)
+                      }
+                      if (sort === 'price_desc') {
+                        return (b.quote?.totalCents ?? 0) - (a.quote?.totalCents ?? 0)
+                      }
+                      return 0
+                    })
+
+                  if (filteredRooms.length === 0) {
+                    return (
+                      <div className="rmd-empty-state compact">
+                        <Search size={28} />
+                        <strong>No rooms match these filters</strong>
+                        <p>Try widening your price range, bed type, or cooling preference.</p>
                         <button
-                          className="mint-heart-btn"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            toggleFavorite(room.name)
+                          className="mint-black-btn small"
+                          onClick={() => {
+                            setMealFilter('')
+                            setFreeCancelFilter(false)
+                            setBedFilter('ALL')
+                            setCoolingFilter('ALL')
+                            setMaxPriceFilter(0)
+                            setSort('recommended')
                           }}
-                          aria-label={`Save ${room.name}`}
                         >
-                          <Heart size={15} fill={favorite.includes(room.name) ? '#ef4444' : 'none'} color={favorite.includes(room.name) ? '#ef4444' : '#fff'} />
+                          Reset filters
                         </button>
-                        <span className="mint-price-pill">
-                          {room.quote ? `${formatCents(room.quote.totalCents, currency)} total` : 'Sold out'}
-                        </span>
                       </div>
-                      <div className="mint-result-body">
-                        <div className="mint-result-title">
-                          <strong>{room.name}</strong>
-                          <span>
-                            {room.available_units} left
-                          </span>
-                        </div>
-                        <div className="mint-result-loc">
-                          <UserRound size={12} /> Up to {room.max_occupancy} guests · {room.meal_plan === 'BREAKFAST_INCLUDED' ? 'Breakfast included' : 'Room only'}
-                        </div>
-                        <div className="mint-result-foot">
-                          <div>
-                            <span><CalendarDays size={12} /> {flagshipHotel?.cancellation_policy === 'FREE_48H' ? 'Free 48h cancellation' : 'Flexible policy'}</span>
-                            <span><ShieldCheck size={12} /> 10% VAT + 2% Accom. Tax incl.</span>
-                          </div>
+                    )
+                  }
+
+                  if (searchViewMode === 'ALL_25') {
+                    const filteredUnits = ROMDOUL_25_ROOMS
+                      .map((unit) => ({
+                        unit,
+                        room: flagshipRooms.find((r) => r.id === unit.roomTypeId) || null,
+                      }))
+                      .filter(({ room }) => (!mealFilter ? true : room?.meal_plan === mealFilter))
+                      .filter(() => (!freeCancelFilter ? true : flagshipHotel?.cancellation_policy === 'FREE_48H'))
+                      .filter(({ unit }) => (bedFilter === 'ALL' ? true : (unit.bed === '1 Single bed' ? 'SINGLE' : 'DOUBLE') === bedFilter))
+                      .filter(({ unit }) => (coolingFilter === 'ALL' ? true : getRoomCooling(unit.roomTypeId) === coolingFilter))
+                      .filter(({ room }) => {
+                        if (maxPriceFilter === 0 || !room?.quote) return true
+                        const nightly = Math.round(room.quote.subtotalCents / Math.max(1, room.quote.nights))
+                        return nightly <= maxPriceFilter
+                      })
+                      .sort((a, b) => {
+                        const pa = a.room?.quote?.totalCents ?? Number.MAX_SAFE_INTEGER
+                        const pb = b.room?.quote?.totalCents ?? Number.MAX_SAFE_INTEGER
+                        if (sort === 'price_asc') return pa - pb
+                        if (sort === 'price_desc') return pb - pa
+                        return 0
+                      })
+
+                    if (filteredUnits.length === 0) {
+                      return (
+                        <div className="rmd-empty-state compact">
+                          <Search size={28} />
+                          <strong>No rooms match these filters</strong>
+                          <p>Try widening your price range, bed type, or cooling preference.</p>
                           <button
-                            className="mint-black-btn"
-                            disabled={busyAction || !room.bookable || !flagshipHotel}
-                            onClick={() => flagshipHotel && handleCreateHold(room, flagshipHotel)}
+                            className="mint-black-btn small"
+                            onClick={() => {
+                              setMealFilter('')
+                              setFreeCancelFilter(false)
+                              setBedFilter('ALL')
+                              setCoolingFilter('ALL')
+                              setMaxPriceFilter(0)
+                              setSort('recommended')
+                            }}
                           >
-                            {busyAction ? 'Holding...' : t.bookRoom}
+                            Reset filters
                           </button>
                         </div>
-                      </div>
-                    </article>
-                  )
-                })}
+                      )
+                    }
+
+                    return filteredUnits.map(({ unit, room }, idx) => {
+                      const roomPhoto = getRoomPhoto(unit.roomTypeId, idx)
+                      const coolingLabel = getRoomCoolingLabel(unit.roomTypeId)
+                      const quote = room?.quote
+                      const avail = availabilityLabel(room?.available_units ?? 0)
+                      const mealLabel = room?.meal_plan === 'BREAKFAST_INCLUDED' ? 'Breakfast incl.' : room?.meal_plan === 'HALF_BOARD' ? 'Half board' : 'Room only'
+                      return (
+                        <article className="mint-result-card rmd-room-card" key={unit.number}>
+                          <div className="rmd-photo-frame">
+                            <div
+                              className="rmd-photo-16-10"
+                              style={{ backgroundImage: `linear-gradient(180deg, rgb(14 32 26 / 4%) 45%, rgb(14 32 26 / 70%) 100%), url('${roomPhoto}')` }}
+                              onClick={() => flagshipHotel && room && openHotelDetail(flagshipHotel, room.id)}
+                            >
+                              <button
+                                className="rmd-save-fab"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  toggleFavorite(`${unit.province} (#${unit.number})`)
+                                }}
+                                aria-label={`Save ${unit.province}`}
+                              >
+                                <Heart size={15} fill={favorite.includes(`${unit.province} (#${unit.number})`) ? '#b5493a' : 'none'} color={favorite.includes(`${unit.province} (#${unit.number})`) ? '#b5493a' : '#1c1a17'} />
+                              </button>
+                              <div className="rmd-photo-badges">
+                                <span>Room #{unit.number}</span>
+                                <span>Floor {unit.floor}</span>
+                                <span>{coolingLabel}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mint-result-body rmd-card-body">
+                            <div className="mint-result-title">
+                              <strong>{unit.province}</strong>
+                              <span className={`rmd-avail-chip ${avail.tone}`}>{avail.label}</span>
+                            </div>
+                            <div className="rmd-card-meta">
+                              {unit.roomTypeName} · {unit.bed} · {coolingLabel} · {mealLabel}
+                            </div>
+                            <div className="rmd-result-footer">
+                              <div className="rmd-result-price">
+                                {quote ? (
+                                  <>
+                                    <strong className="tabular-nums">{formatCents(quote.totalCents, currency)}</strong>
+                                    <small className="tabular-nums">{quote.nights} {quote.nights === 1 ? 'night' : 'nights'} · incl. taxes</small>
+                                  </>
+                                ) : (
+                                  <small>Select dates to view rate</small>
+                                )}
+                              </div>
+                              <button
+                                className="mint-black-btn rmd-book-btn"
+                                disabled={busyAction || !room?.bookable || !flagshipHotel}
+                                onClick={() => {
+                                  setSpecialRequest(`Preferred room: #${unit.number} ${unit.province}`)
+                                  if (flagshipHotel && room) handleCreateHold(room, flagshipHotel)
+                                }}
+                              >
+                                {busyAction ? 'Holding...' : 'Book Room'}
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      )
+                    })
+                  }
+
+                  return filteredRooms.map((room, idx) => {
+                    const roomPhoto = getRoomPhoto(room.id, idx)
+                    const viewBadge = getRoomViewBadge(room.id, idx)
+                    const coolingLabel = getRoomCoolingLabel(room.id)
+                    const avail = availabilityLabel(room.available_units)
+                    const quote = room.quote
+                    const isExpanded = !!expandedPriceIds[room.id]
+                    const vatCents = quote?.vatCents ?? Math.round((quote?.taxCents ?? 0) * (10 / 12))
+                    const accomTaxCents = quote?.accommodationTaxCents ?? Math.max(0, (quote?.taxCents ?? 0) - vatCents)
+                    const nightlyBase = quote ? Math.round(quote.subtotalCents / Math.max(1, quote.nights)) : 0
+                    const bedHint = getRoomBedLabel(room.id, room.max_occupancy)
+                    const cancelHint = flagshipHotel?.cancellation_policy === 'FREE_48H' ? 'Free 48h cancel' : 'Flexible'
+                    return (
+                      <article className="mint-result-card rmd-room-card" key={room.id}>
+                        <div className="rmd-photo-frame">
+                          <div
+                            className="rmd-photo-16-10"
+                            style={{ backgroundImage: `linear-gradient(180deg, rgb(14 32 26 / 4%) 45%, rgb(14 32 26 / 68%) 100%), url('${roomPhoto}')` }}
+                            onClick={() => flagshipHotel && openHotelDetail(flagshipHotel, room.id)}
+                          >
+                            <button
+                              className="rmd-save-fab"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleFavorite(room.name)
+                              }}
+                              aria-label={`Save ${room.name}`}
+                            >
+                              <Heart size={15} fill={favorite.includes(room.name) ? '#b5493a' : 'none'} color={favorite.includes(room.name) ? '#b5493a' : '#1c1a17'} />
+                            </button>
+                            <div className="rmd-photo-badges">
+                              <span>{viewBadge}</span>
+                              <span>{coolingLabel}</span>
+                              {room.meal_plan === 'BREAKFAST_INCLUDED' && <span>Breakfast incl.</span>}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mint-result-body rmd-card-body">
+                          <div className="mint-result-title">
+                            <strong>{room.name}</strong>
+                            <span className={`rmd-avail-chip ${avail.tone}`}>{avail.label}</span>
+                          </div>
+                          <div className="rmd-card-meta">
+                            Up to {room.max_occupancy} · {bedHint} · {coolingLabel} · {room.meal_plan === 'BREAKFAST_INCLUDED' ? 'Breakfast incl.' : 'Room only'} · {cancelHint}
+                          </div>
+
+                          {quote && isExpanded && (
+                            <div className="rmd-breakdown-box">
+                              <div className="rmd-breakdown-row">
+                                <span>{formatCents(nightlyBase, currency)} × {quote.nights} {quote.nights === 1 ? 'night' : 'nights'} (base)</span>
+                                <span className="tabular-nums">{formatCents(quote.subtotalCents, currency)}</span>
+                              </div>
+                              {quote.discountCents > 0 && (
+                                <div className="rmd-breakdown-row discount">
+                                  <span>{quote.discountReason || 'Promo savings'}</span>
+                                  <span className="tabular-nums">−{formatCents(quote.discountCents, currency)}</span>
+                                </div>
+                              )}
+                              <div className="rmd-breakdown-row">
+                                <span>10% VAT</span>
+                                <span className="tabular-nums">{formatCents(vatCents, currency)}</span>
+                              </div>
+                              <div className="rmd-breakdown-row">
+                                <span>2% Accommodation tax</span>
+                                <span className="tabular-nums">{formatCents(accomTaxCents, currency)}</span>
+                              </div>
+                              {quote.feeCents > 0 && (
+                                <div className="rmd-breakdown-row">
+                                  <span>Service fee</span>
+                                  <span className="tabular-nums">{formatCents(quote.feeCents, currency)}</span>
+                                </div>
+                              )}
+                              <div className="rmd-breakdown-row total">
+                                <span>Total incl. taxes</span>
+                                <strong className="tabular-nums">{formatCents(quote.totalCents, currency)}</strong>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="rmd-result-footer">
+                            <div className="rmd-result-price">
+                              {quote ? (
+                                <>
+                                  <strong className="tabular-nums">{formatCents(quote.totalCents, currency)}</strong>
+                                  <small className="tabular-nums">{quote.nights} {quote.nights === 1 ? 'night' : 'nights'} · incl. taxes</small>
+                                  <button
+                                    type="button"
+                                    className="rmd-breakdown-toggle"
+                                    onClick={() => setExpandedPriceIds((prev) => ({ ...prev, [room.id]: !prev[room.id] }))}
+                                  >
+                                    {isExpanded ? 'Hide breakdown' : 'Price breakdown'}
+                                    {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                  </button>
+                                </>
+                              ) : (
+                                <small>Unavailable for these dates</small>
+                              )}
+                            </div>
+                            <button
+                              className="mint-black-btn rmd-book-btn"
+                              disabled={busyAction || !room.bookable || !flagshipHotel}
+                              onClick={() => flagshipHotel && handleCreateHold(room, flagshipHotel)}
+                            >
+                              {busyAction ? 'Holding...' : t.bookRoom}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })
+                })()
+              )}
+            </div>
+
+            <div className="rmd-search-trust">
+              <ShieldCheck size={13} />
+              <span>Bakong KHQR · Cards · Instant QR Pass</span>
             </div>
           </div>
         )}
 
         {tab === 'Trips' && (() => {
+          const activeCount = bookings.filter((b) => ['HELD', 'CONFIRMED', 'CHECKED_IN'].includes(b.status)).length
           const filteredBookings = bookings.filter((b) => {
             if (bookingFilter === 'ACTIVE') return ['HELD', 'CONFIRMED', 'CHECKED_IN'].includes(b.status)
             if (bookingFilter === 'PAST') return ['COMPLETED', 'CANCELLED', 'EXPIRED', 'REFUNDED'].includes(b.status)
             return true
           })
+          const mainBookings = bookingFilter === 'ACTIVE'
+            ? filteredBookings
+            : filteredBookings.filter((b) => b.status !== 'EXPIRED')
+          const expiredBookings = bookingFilter === 'ACTIVE'
+            ? []
+            : filteredBookings.filter((b) => b.status === 'EXPIRED')
+
+          const renderBookingCard = (b: GuestBooking) => {
+            const isConfirmedOrInHouse = b.status === 'CONFIRMED' || b.status === 'CHECKED_IN'
+            const isCompleted = b.status === 'COMPLETED'
+            const isInactive = ['EXPIRED', 'CANCELLED', 'REFUNDED'].includes(b.status)
+            const statusTone = isConfirmedOrInHouse
+              ? 'ok'
+              : isCompleted
+                ? 'done'
+                : isInactive
+                  ? 'muted'
+                  : ''
+            const rLower = b.room_name.toLowerCase()
+            const thumbPhoto =
+              rLower.includes('siem reap') || rLower.includes('pool') || rLower.includes('pavilion')
+                ? '/images/romdoul-siem-reap-villa.jpg'
+                : rLower.includes('kampot') || rLower.includes('lotus') || rLower.includes('bungalow')
+                  ? '/images/romdoul-kampot-bungalow.jpg'
+                  : rLower.includes('phnom penh') || rLower.includes('horizon') || rLower.includes('terrace')
+                    ? '/images/romdoul-phnom-penh-suite.jpg'
+                    : rLower.includes('battambang') || rLower.includes('balcony')
+                      ? '/images/romdoul-battambang-suite.jpg'
+                      : rLower.includes('kep') || rLower.includes('deluxe')
+                        ? '/images/romdoul-kep-deluxe.jpg'
+                        : '/images/romdoul-mondulkiri-suite.jpg'
+            return (
+              <article className={`mint-trip-card${isConfirmedOrInHouse ? ' is-featured-stay' : ''}${isInactive ? ' is-inactive' : ''}`} key={b.id}>
+                <div className="rmd-trip-top">
+                  <div className="rmd-trip-thumb" style={{ backgroundImage: `url('${thumbPhoto}')` }} />
+                  <div className="rmd-trip-title-col">
+                    <div className="mint-trip-head">
+                      <strong>{b.room_name}</strong>
+                      <span className={`mint-status ${statusTone}`}>
+                        {b.status}
+                      </span>
+                    </div>
+                    <small className="mint-trip-meta tabular-nums">
+                      Romdoul Hotel · {b.reference_code}{b.room_number ? ` · Room ${b.room_number}` : ''}
+                    </small>
+                    {isConfirmedOrInHouse && (
+                      <small className={`mint-fpcs ${b.fpcs_status === 'REGISTERED' ? 'registered' : 'pending'}`}>
+                        {b.fpcs_status === 'REGISTERED'
+                          ? '✓ FPCS Registered (GDI)'
+                          : '• FPCS check-in at desk with passport'}
+                      </small>
+                    )}
+                    {isCompleted && (
+                      <small className="mint-fpcs done">
+                        <CheckCircle2 size={12} /> Stay completed · Thank you for visiting
+                      </small>
+                    )}
+                  </div>
+                </div>
+
+                {isConfirmedOrInHouse ? (
+                  <div className="rmd-stay-dates-strip">
+                    <div>
+                      <span>CHECK-IN</span>
+                      <strong className="tabular-nums">{formatShortDate(b.check_in)}</strong>
+                      <small>From 2:00 PM</small>
+                    </div>
+                    <div className="rmd-stay-nights">
+                      <span className="tabular-nums">{b.nights} {b.nights === 1 ? 'night' : 'nights'}</span>
+                    </div>
+                    <div className="align-right">
+                      <span>CHECK-OUT</span>
+                      <strong className="tabular-nums">{formatShortDate(b.check_out)}</strong>
+                      <small>Before 12:00 PM</small>
+                    </div>
+                  </div>
+                ) : (
+                  <small className="mint-trip-meta tabular-nums" style={{ marginTop: 2 }}>
+                    {formatShortDate(b.check_in)} – {formatShortDate(b.check_out)} ({b.nights} {b.nights === 1 ? 'night' : 'nights'})
+                  </small>
+                )}
+
+                <div className="mint-trip-foot">
+                  <div className="mint-trip-price-wrap">
+                    <strong className="mint-trip-price tabular-nums">{formatCents(b.total_cents, currency)}</strong>
+                    <small>total incl. taxes</small>
+                  </div>
+                  <div className="mint-trip-actions">
+                    {isConfirmedOrInHouse && b.voucher_qr_payload && (
+                      <button className="mint-black-btn small" onClick={() => setVoucherBooking(b)}>
+                        <QrCode size={12} /> Pass
+                      </button>
+                    )}
+                    {b.status === 'CONFIRMED' && (
+                      <button
+                        className="mint-outline-btn"
+                        onClick={() => {
+                          setModifyTarget(b)
+                          setModCheckIn(b.check_in)
+                          setModCheckOut(b.check_out)
+                        }}
+                      >
+                        Modify
+                      </button>
+                    )}
+                    {isCompleted && (
+                      <button className="mint-outline-btn" onClick={() => setReceiptBooking(b)}>
+                        <FileText size={12} /> Receipt
+                      </button>
+                    )}
+                    {isCompleted && !b.has_review && (
+                      <button className="mint-outline-btn" onClick={() => setReviewTarget(b)}>
+                        Review
+                      </button>
+                    )}
+                    {['HELD', 'CONFIRMED'].includes(b.status) && (
+                      <button className="mint-outline-btn is-danger" disabled={busyAction} onClick={() => setCancelTarget(b)}>
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            )
+          }
+
           return (
-            <div className="mint-scroll" style={{ padding: '18px 16px 90px' }}>
+            <div className="mint-scroll" style={{ padding: '18px 16px 96px' }}>
               <div className="mint-section-head" style={{ marginBottom: 12 }}>
                 <h2>{t.bookingsTitle}</h2>
                 <button onClick={() => setTab('Search')}>Book a room</button>
               </div>
               <div className="mint-segmented">
-                {(['ALL', 'ACTIVE', 'PAST'] as const).map((f) => (
+                {(['ACTIVE', 'PAST', 'ALL'] as const).map((f) => (
                   <button
                     key={f}
                     className={bookingFilter === f ? 'active' : ''}
                     onClick={() => setBookingFilter(f)}
                   >
-                    {f === 'ALL' ? `All (${bookings.length})` : f === 'ACTIVE' ? 'Upcoming' : 'Past'}
+                    {f === 'ACTIVE' ? `Upcoming${activeCount > 0 ? ` (${activeCount})` : ''}` : f === 'PAST' ? 'Past' : `All (${bookings.length})`}
                   </button>
                 ))}
               </div>
-              {filteredBookings.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '52px 20px', color: '#6b7280' }}>
-                  <TicketCheck size={32} style={{ margin: '0 auto 10px', color: '#10b981' }} />
-                  <strong style={{ display: 'block', color: '#111827', marginBottom: 6 }}>No bookings here</strong>
-                  <p style={{ fontSize: 13 }}>Reserve a suite to receive your instant QR check-in pass.</p>
+              {mainBookings.length === 0 && expiredBookings.length === 0 ? (
+                <div className="rmd-empty-state">
+                  <TicketCheck size={32} />
+                  <strong>{bookingFilter === 'ACTIVE' ? 'No upcoming stays' : 'No bookings here'}</strong>
+                  <p>Reserve a suite to receive your instant QR check-in pass.</p>
+                  <button className="mint-black-btn small" onClick={() => setTab('Search')}>Check Availability</button>
                 </div>
               ) : (
                 <div style={{ display: 'grid', gap: 12 }}>
-                  {filteredBookings.map((b) => (
-                    <article className="mint-trip-card" key={b.id}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <strong>{b.room_name}</strong>
-                        <span className={`mint-status ${b.status === 'CONFIRMED' || b.status === 'COMPLETED' ? 'ok' : ''}`}>
-                          {b.status}
-                        </span>
-                      </div>
-                      <small>
-                        {b.reference_code} · {b.check_in} → {b.check_out} ({b.nights} nights)
-                      </small>
-                      <small style={{ color: b.fpcs_status === 'REGISTERED' ? '#059669' : '#b45309', fontWeight: 600 }}>
-                        {b.fpcs_status === 'REGISTERED'
-                          ? '✓ FPCS Registered (GDI)'
-                          : '• FPCS Pending — Passport check-in at desk'}
-                      </small>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
-                        <strong>{formatCents(b.total_cents, currency)}</strong>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          {b.voucher_qr_payload && (
-                            <button className="mint-black-btn small" onClick={() => setVoucherBooking(b)}>
-                              <QrCode size={12} /> Pass
-                            </button>
-                          )}
-                          {b.status === 'CONFIRMED' && (
-                            <button
-                              className="mint-outline-btn"
-                              onClick={() => {
-                                setModifyTarget(b)
-                                setModCheckIn(b.check_in)
-                                setModCheckOut(b.check_out)
-                              }}
-                            >
-                              Modify
-                            </button>
-                          )}
-                          {b.status === 'COMPLETED' && !b.has_review && (
-                            <button className="mint-outline-btn" onClick={() => setReviewTarget(b)}>
-                              Review
-                            </button>
-                          )}
-                          {['HELD', 'CONFIRMED'].includes(b.status) && (
-                            <button className="mint-outline-btn" disabled={busyAction} onClick={() => setCancelTarget(b)}>
-                              Cancel
-                            </button>
-                          )}
+                  {mainBookings.map(renderBookingCard)}
+                  {expiredBookings.length > 0 && (
+                    <div className="rmd-accordion">
+                      <button
+                        type="button"
+                        className="rmd-accordion-trigger"
+                        onClick={() => setShowExpired((s) => !s)}
+                        aria-expanded={showExpired}
+                      >
+                        <span>Expired holds ({expiredBookings.length})</span>
+                        {showExpired ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+                      {showExpired && (
+                        <div className="rmd-accordion-body">
+                          {expiredBookings.map(renderBookingCard)}
                         </div>
+                      )}
+                    </div>
+                  )}
+                  {bookingFilter === 'ACTIVE' && mainBookings.length > 0 && (
+                    <section className="rmd-arrival-guide" aria-label="Before your arrival">
+                      <h3>Before your arrival</h3>
+                      <div className="rmd-arrival-guide-row">
+                        <QrCode size={14} />
+                        <span>Present your <strong>QR Pass</strong> at reception for express check-in.</span>
                       </div>
-                    </article>
-                  ))}
+                      <div className="rmd-arrival-guide-row">
+                        <ShieldCheck size={14} />
+                        <span>Keep your passport handy for Cambodia <strong>FPCS (GDI)</strong> verification.</span>
+                      </div>
+                      <div className="rmd-arrival-guide-row">
+                        <MapPin size={14} />
+                        <span>Romdoul Hotel · Siem Reap · Airport tuk-tuk pickup available on request.</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="mint-outline-btn rmd-arrival-guide-btn"
+                        onClick={() => showToast(`Concierge opened for ${mainBookings[0].reference_code}`)}
+                      >
+                        Message Reception Concierge
+                      </button>
+                    </section>
+                  )}
                 </div>
               )}
             </div>
@@ -933,18 +1624,30 @@ export default function GuestBookingApp() {
         })()}
 
         {tab === 'Profile' && (
-          <div className="mint-scroll" style={{ padding: '24px 16px 90px' }}>
-            <div style={{ textAlign: 'center', marginBottom: 18 }}>
-              <div className="guest-profile-avatar">{guestFirstName.slice(0, 2).toUpperCase()}</div>
-              <h2 style={{ marginTop: 12, fontSize: 20, fontWeight: 700, color: '#0f172a' }}>{guestFirstName}</h2>
-              <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 3 }}>
-                Telegram Verified Guest · {flagshipHotel?.name || 'Romdoul Resort'}
-              </p>
+          <div className="mint-scroll" style={{ padding: '24px 16px 96px' }}>
+            <div className="rmd-profile-hero">
+              <div className="rmd-profile-emblem" aria-label="Romdoul Hotel">
+                <img src="/images/romdoul-emblem.png" alt="Romdoul Hotel" />
+              </div>
+              <h2>{guestFirstName}</h2>
+              <p>Romdoul Hotel · Siem Reap · Cambodia</p>
+              <span className="rmd-verified-chip"><ShieldCheck size={12} /> Telegram Verified Guest</span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div className="mint-stat-box"><span>Saved rooms</span><strong>{favorite.length}</strong></div>
-              <div className="mint-stat-box"><span>Bookings</span><strong>{bookings.length}</strong></div>
+
+            <div className="rmd-stat-grid">
+              <button type="button" className="mint-stat-box rmd-stat-btn" onClick={() => setSavedSheetOpen(true)}>
+                <span>Saved rooms</span>
+                <strong className="tabular-nums">{favorite.length}</strong>
+                <small>{favorite.length === 0 ? 'Browse rooms →' : 'View saved →'}</small>
+              </button>
+              <button type="button" className="mint-stat-box rmd-stat-btn" onClick={() => { setBookingFilter('ACTIVE'); setTab('Trips') }}>
+                <span>Bookings</span>
+                <strong className="tabular-nums">{bookings.length}</strong>
+                <small>View stays →</small>
+              </button>
             </div>
+
+            <div className="rmd-group-label">PREFERENCES</div>
             <div className="mint-pref-card">
               <div className="mint-pref-row">
                 <span>Language</span>
@@ -958,13 +1661,64 @@ export default function GuestBookingApp() {
                   {currency === 'USD' ? '$ USD' : '៛ KHR'}
                 </button>
               </div>
+              <div className="mint-pref-row">
+                <div>
+                  <span>Booking receipts</span>
+                  <small className="rmd-pref-sub">Always on for confirmations &amp; QR passes</small>
+                </div>
+                <span className="rmd-always-on">On</span>
+              </div>
+              <div className="mint-pref-row">
+                <div>
+                  <span>Seasonal offers</span>
+                  <small className="rmd-pref-sub">Optional direct-rate promotions</small>
+                </div>
+                <button
+                  className={`rmd-toggle-pill${promoOptIn ? ' on' : ''}`}
+                  onClick={() => setPromoOptIn((p) => !p)}
+                  aria-pressed={promoOptIn}
+                >
+                  {promoOptIn ? 'On' : 'Off'}
+                </button>
+              </div>
             </div>
-            <div className="mint-trip-card" style={{ marginTop: 12 }}>
-              <strong style={{ fontSize: 13 }}>Resort Concierge &amp; Stay Info</strong>
-              <small>Check-in: From 2:00 PM · Check-out: Before 12:00 PM</small>
-              <small>✓ Bakong KHQR (USD &amp; KHR), Cards &amp; Telegram Pay</small>
-              <small>✓ Express FPCS (GDI) registration on arrival</small>
-              <small>✓ 10% VAT + 2% Accommodation Tax itemized</small>
+
+            <div className="rmd-group-label">GUEST &amp; TRAVEL DOCS</div>
+            <div className="mint-pref-card">
+              <div className="mint-pref-row">
+                <div>
+                  <span>Express FPCS (GDI)</span>
+                  <small className="rmd-pref-sub">Passport registration on arrival for Cambodia compliance</small>
+                </div>
+                <span className={`rmd-doc-chip${bookings.some((b) => b.fpcs_status === 'REGISTERED') ? ' ready' : ''}`}>
+                  {bookings.some((b) => b.fpcs_status === 'REGISTERED') ? 'Registered' : 'At desk'}
+                </span>
+              </div>
+            </div>
+
+            <div className="rmd-group-label">CONCIERGE &amp; POLICIES</div>
+            <div className="rmd-concierge-card">
+              <div className="rmd-info-line">
+                <Clock3 size={14} />
+                <span>Check-in from 2:00 PM · Check-out before 12:00 PM</span>
+              </div>
+              <div className="rmd-info-line">
+                <CreditCard size={14} />
+                <span>Bakong KHQR (USD &amp; KHR), Cards &amp; Telegram Pay</span>
+              </div>
+              <div className="rmd-info-line">
+                <ShieldCheck size={14} />
+                <span>10% VAT + 2% Accommodation Tax itemized on receipts</span>
+              </div>
+              <button
+                className="mint-black-btn small rmd-support-btn"
+                onClick={() => {
+                  const latestRef = bookings[0]?.reference_code || 'NO-ACTIVE-REF'
+                  showToast(`Concierge support opened (Ref: ${latestRef})`)
+                }}
+              >
+                Contact 24/7 Support
+              </button>
             </div>
           </div>
         )}
@@ -983,6 +1737,99 @@ export default function GuestBookingApp() {
             <UserRound size={18} /><span>{t.account}</span>
           </button>
         </nav>
+
+        {savedSheetOpen && (
+          <div className="guest-sheet-backdrop" onClick={() => setSavedSheetOpen(false)}>
+            <section className="guest-search-sheet" onClick={(e) => e.stopPropagation()}>
+              <button className="guest-sheet-close" onClick={() => setSavedSheetOpen(false)} aria-label="Close saved rooms"><X size={18} /></button>
+              <span>SAVED ROOMS</span>
+              <h2>Your Shortlist</h2>
+              {favorite.length === 0 ? (
+                <div className="rmd-empty-state compact">
+                  <Heart size={28} />
+                  <strong>No saved rooms yet</strong>
+                  <p>Tap the heart on any suite to save it for your Siem Reap stay.</p>
+                  <button
+                    className="mint-black-btn small"
+                    onClick={() => {
+                      setSavedSheetOpen(false)
+                      setTab('Search')
+                    }}
+                  >
+                    Browse Rooms
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+                  {favorite.map((name) => (
+                    <div className="rmd-saved-row" key={name}>
+                      <strong>{name}</strong>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="mint-outline-btn"
+                          onClick={() => {
+                            const match = flagshipRooms.find((r) => r.name === name)
+                            setSavedSheetOpen(false)
+                            if (match && flagshipHotel) openHotelDetail(flagshipHotel, match.id)
+                            else setTab('Search')
+                          }}
+                        >
+                          View
+                        </button>
+                        <button
+                          className="mint-outline-btn is-danger"
+                          onClick={() => toggleFavorite(name)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {receiptBooking && (
+          <div className="guest-sheet-backdrop" onClick={() => setReceiptBooking(null)}>
+            <section className="guest-search-sheet" onClick={(e) => e.stopPropagation()}>
+              <button className="guest-sheet-close" onClick={() => setReceiptBooking(null)} aria-label="Close receipt"><X size={18} /></button>
+              <span>TAX RECEIPT · ROMDOUL HOTEL</span>
+              <h2>{receiptBooking.room_name}</h2>
+              <p className="rmd-receipt-ref tabular-nums">{receiptBooking.reference_code} · {formatShortDate(receiptBooking.check_in)} – {formatShortDate(receiptBooking.check_out)}</p>
+              <div className="rmd-breakdown-box" style={{ marginTop: 14 }}>
+                <div className="rmd-breakdown-row">
+                  <span>Room subtotal ({receiptBooking.nights} nights)</span>
+                  <span className="tabular-nums">{formatCents(receiptBooking.subtotal_cents, currency)}</span>
+                </div>
+                {receiptBooking.discount_cents > 0 && (
+                  <div className="rmd-breakdown-row discount">
+                    <span>Discount</span>
+                    <span className="tabular-nums">−{formatCents(receiptBooking.discount_cents, currency)}</span>
+                  </div>
+                )}
+                <div className="rmd-breakdown-row">
+                  <span>Taxes (10% VAT + 2% Accom. Tax)</span>
+                  <span className="tabular-nums">{formatCents(receiptBooking.tax_cents, currency)}</span>
+                </div>
+                {receiptBooking.fee_cents > 0 && (
+                  <div className="rmd-breakdown-row">
+                    <span>Service fee</span>
+                    <span className="tabular-nums">{formatCents(receiptBooking.fee_cents, currency)}</span>
+                  </div>
+                )}
+                <div className="rmd-breakdown-row total">
+                  <span>Total paid</span>
+                  <strong className="tabular-nums">{formatCents(receiptBooking.total_cents, currency)}</strong>
+                </div>
+              </div>
+              <button className="mint-black-btn" style={{ width: '100%', height: 44, marginTop: 16 }} onClick={() => setReceiptBooking(null)}>
+                Done
+              </button>
+            </section>
+          </div>
+        )}
 
         {searchOpen && (
           <div className="guest-sheet-backdrop" onClick={() => setSearchOpen(false)}>
@@ -1025,144 +1872,355 @@ export default function GuestBookingApp() {
         )}
 
         {selectedHotel && (() => {
+          const currentRoom = activeRoom || hotelRooms[0] || null
+          const primaryRoomPhoto = currentRoom ? getRoomPhoto(currentRoom.id, 0) : '/images/romdoul-siem-reap-villa.jpg'
           const heroPhotos = [
-            selectedHotel.image_key === 'angkor'
-              ? '/images/real-siem-reap-hotel.jpg'
-              : selectedHotel.image_key === 'grand'
-                ? '/images/real-grand-angkor.jpg'
-                : selectedHotel.image_key === 'mekong'
-                  ? '/images/real-phnom-penh-hotel.jpg'
-                  : '/images/kampot-lodge.jpg',
-            '/images/real-siem-reap-suite.jpg',
-            '/images/real-grand-angkor.jpg',
-          ]
+            primaryRoomPhoto,
+            '/images/romdoul-siem-reap-villa.jpg',
+            '/images/romdoul-battambang-suite.jpg',
+            '/images/romdoul-mondulkiri-suite.jpg',
+            '/images/romdoul-kampot-bungalow.jpg',
+          ].filter((src, i, arr) => arr.indexOf(src) === i).slice(0, 4)
+          const baseIncludesBreakfast = currentRoom?.meal_plan === 'BREAKFAST_INCLUDED'
+          const quote = currentRoom?.quote
+          const nights = quote?.nights ?? getNightCount(checkIn, checkOut)
+          const nightlyBase = quote
+            ? Math.round(quote.subtotalCents / Math.max(1, nights))
+            : selectedHotel.starting_nightly_cents
+          // Optional breakfast upgrade / savings relative to the room's base rate plan
+          const breakfastDeltaPerNight = 1800 // $18/night
+          const activeBreakfastIncluded = detailRatePlan === 'BREAKFAST_INCLUDED'
+          const rateAdjustmentCents =
+            activeBreakfastIncluded && !baseIncludesBreakfast
+              ? breakfastDeltaPerNight * nights
+              : !activeBreakfastIncluded && baseIncludesBreakfast
+                ? -Math.min(breakfastDeltaPerNight * nights, Math.round((quote?.subtotalCents ?? 0) * 0.15))
+                : 0
+          const activeSubtotalCents = Math.max(0, (quote?.subtotalCents ?? nightlyBase * nights) + rateAdjustmentCents)
+          const discountCents = quote?.discountCents ?? 0
+          const taxableBase = Math.max(0, activeSubtotalCents - discountCents)
+          const vatCents = Math.round(taxableBase * 0.10)
+          const accomTaxCents = Math.round(taxableBase * 0.02)
+          const feeCents = quote?.feeCents ?? 0
+          const activeTotalCents =
+            rateAdjustmentCents === 0 && quote
+              ? quote.totalCents
+              : taxableBase + vatCents + accomTaxCents + feeCents
+          const activeNightlyAnchor = Math.round(activeSubtotalCents / Math.max(1, nights))
+          const avail = availabilityLabel(currentRoom?.available_units ?? 0)
+          const savedKey = currentRoom?.name || selectedHotel.name
+          const isSaved = favorite.includes(savedKey)
+
+          const handleShare = async () => {
+            const shareText = `${currentRoom?.name || selectedHotel.name} at Romdoul Hotel · Siem Reap (${formatCents(activeNightlyAnchor, currency)}/night excl. taxes)`
+            try {
+              if (navigator.share) {
+                await navigator.share({ title: 'Romdoul Hotel', text: shareText, url: window.location.href })
+              } else if (navigator.clipboard) {
+                await navigator.clipboard.writeText(`${shareText} — ${window.location.href}`)
+                showToast('Room link copied to clipboard')
+              } else {
+                showToast('Link ready to share')
+              }
+            } catch {
+              // User cancelled share sheet
+            }
+          }
+
           return (
             <div className="guest-sheet-backdrop" onClick={() => setSelectedHotel(null)}>
-              <section className="mint-room-sheet" onClick={(e) => e.stopPropagation()}>
+              <section className="mint-room-sheet ref-detail-sheet rmd-detail-sheet" onClick={(e) => e.stopPropagation()}>
                 <div
-                  className="mint-room-hero"
+                  className="ref-detail-hero rmd-detail-hero"
                   style={{
-                    backgroundImage: `url('${heroPhotos[galleryIdx] || heroPhotos[0]}')`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
+                    backgroundImage: `linear-gradient(180deg, rgb(14 32 26 / 42%) 0%, transparent 45%, rgb(14 32 26 / 35%) 100%), url('${heroPhotos[galleryIdx] || heroPhotos[0]}')`,
                   }}
                 >
-                  <button className="mint-circle-btn" onClick={() => setSelectedHotel(null)} aria-label="Back">
+                  <button className="rmd-hero-icon-btn" onClick={() => setSelectedHotel(null)} aria-label="Back">
                     <ArrowLeft size={17} />
                   </button>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {heroPhotos.map((src, i) => (
-                      <button
-                        key={i}
-                        onClick={() => setGalleryIdx(i)}
-                        aria-label={`Photo ${i + 1}`}
-                        style={{
-                          width: 44,
-                          height: 32,
-                          borderRadius: 8,
-                          border: galleryIdx === i ? '2px solid #10b981' : '1.5px solid rgba(255,255,255,0.7)',
-                          background: `url('${src}') center/cover`,
-                          cursor: 'pointer',
-                        }}
-                      />
-                    ))}
+                  <div className="rmd-hero-actions">
+                    <button
+                      className="rmd-hero-icon-btn"
+                      onClick={() => toggleFavorite(savedKey)}
+                      aria-label={`Save ${savedKey}`}
+                    >
+                      <Heart size={16} fill={isSaved ? '#b5493a' : 'none'} color={isSaved ? '#b5493a' : '#1c1a17'} />
+                    </button>
+                    <button
+                      className="rmd-hero-icon-btn"
+                      onClick={handleShare}
+                      aria-label="Share room"
+                    >
+                      <Share2 size={16} />
+                    </button>
                   </div>
                 </div>
-                <div className="mint-room-mint-band">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                    <h2>{selectedHotel.name}</h2>
-                    <small>{guests} Guests · {selectedHotel.city}</small>
-                  </div>
-                  <p style={{ margin: '6px 0 0', fontSize: 12, color: '#475569', lineHeight: 1.45 }}>
-                    {selectedHotel.description}
-                  </p>
-                  {selectedHotel.country === 'Cambodia' && (
-                    <div className="mint-cambodia-badge">
-                      <ShieldCheck size={13} /> 10% VAT + 2% Accom. Tax · Bakong KHQR &amp; FPCS
-                    </div>
-                  )}
-                  <div className="mint-amenity-cards">
-                    <div><Wifi size={17} /><span>Wi-Fi</span></div>
-                    <div><Coffee size={17} /><span>Breakfast</span></div>
-                    <div><QrCode size={17} /><span>KHQR Pay</span></div>
-                  </div>
-                </div>
-                <div className="mint-rate-list">
-                  <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-                    {['Standard arrival', 'Airport Tuk-Tuk Pickup', 'Quiet High-Floor Room', 'Early Check-in'].map((req) => (
-                      <button
-                        key={req}
-                        onClick={() => setSpecialRequest(req)}
-                        style={{
-                          whiteSpace: 'nowrap',
-                          padding: '5px 10px',
-                          borderRadius: 999,
-                          border: specialRequest === req ? '1px solid #059669' : '1px solid #e2e8f0',
-                          background: specialRequest === req ? '#ecfdf5' : '#fff',
-                          color: specialRequest === req ? '#047857' : '#475569',
-                          fontSize: 11,
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {req}
-                      </button>
-                    ))}
-                  </div>
-                  {hotelRooms.map((r, idx) => (
-                    <div className="mint-rate-card" key={r.id}>
-                      <div className="mint-rate-card-top">
-                        <div className="mint-rate-thumb" />
-                        <div style={{ display: 'grid', gap: 3 }}>
-                          <span className={`mint-rate-tag ${idx === 0 ? 'blue' : 'purple'}`}>
-                            {idx === 0 ? 'Member Exclusive' : 'Best Value'}
-                          </span>
-                          <strong>{r.name}</strong>
-                          <small>
-                            {r.available_units} rooms left · {selectedHotel.cancellation_policy === 'FREE_48H' ? 'Free cancellation' : 'Flexible'}
-                          </small>
-                        </div>
-                      </div>
-                      <div className="mint-rate-foot">
-                        <div>
-                          <b>{r.quote ? formatCents(r.quote.totalCents, currency) : 'Sold out'}</b>
-                          <span> / {r.quote?.nights ?? 1} nights{r.quote?.accommodationTaxCents ? ' (incl. tax)' : ''}</span>
-                        </div>
+
+                <div className="ref-detail-body rmd-detail-body">
+                  <div className="rmd-detail-strip-wrap">
+                    <div className="ref-photo-strip rmd-photo-strip">
+                      {heroPhotos.slice(0, 3).map((src, i) => (
                         <button
-                          className="mint-black-btn"
-                          disabled={busyAction || !r.bookable}
-                          onClick={() => handleCreateHold(r)}
-                        >
-                          {busyAction ? 'Holding...' : t.bookRoom}
-                        </button>
-                      </div>
+                          key={i}
+                          className={galleryIdx === i ? 'active' : ''}
+                          style={{ backgroundImage: `url('${src}')` }}
+                          onClick={() => setGalleryIdx(i)}
+                          aria-label={`Preview photo ${i + 1}`}
+                        />
+                      ))}
+                      <button
+                        className="ref-photo-more"
+                        style={{ backgroundImage: `linear-gradient(rgb(14 32 26 / 60%), rgb(14 32 26 / 60%)), url('${heroPhotos[3]}')` }}
+                        onClick={() => setGalleryOpen(true)}
+                      >
+                        <span>+ Gallery</span>
+                      </button>
                     </div>
-                  ))}
-                  <p className="mint-checkin-note">
-                    Check-in: From 2:00 PM · Check-out: Before 12:00 PM · {specialRequest}
-                  </p>
+                  </div>
+
+                  <div className="ref-detail-title-row">
+                    <div>
+                      <h2 className="rmd-detail-title">{currentRoom?.name || selectedHotel.name}</h2>
+                      <small className="rmd-detail-sub"><MapPin size={12} /> Romdoul Hotel · {selectedHotel.city}, {selectedHotel.country}</small>
+                    </div>
+                    <div className="rmd-detail-anchor">
+                      <strong className="tabular-nums">From {formatCents(activeNightlyAnchor, currency)}</strong>
+                      <span>/night · excl. taxes</span>
+                    </div>
+                  </div>
+
+                  <div className="rmd-detail-rating-row">
+                    <span className="rmd-rating-inline">
+                      <Star size={13} fill="#c9a646" color="#c9a646" />
+                      <strong className="tabular-nums">{selectedHotel.rating.toFixed(1)}</strong>
+                      <span>({selectedHotel.review_count.toLocaleString()} reviews)</span>
+                    </span>
+                    <span className={`rmd-avail-chip ${avail.tone}`}>{avail.label}</span>
+                  </div>
+
+                  <div className="ref-subhead rmd-detail-subhead">
+                    <h3>Amenities</h3>
+                    <button onClick={() => setGalleryOpen(true)}>See photos</button>
+                  </div>
+                  <div className="ref-amenities-row rmd-amenities-row">
+                    <div><span><Wifi size={16} /></span><small>Free WiFi</small></div>
+                    <div><span><Sparkles size={16} /></span><small>Pool</small></div>
+                    <div className={activeBreakfastIncluded ? 'is-included' : 'is-optional'}>
+                      <span><Coffee size={16} /></span>
+                      <small>{activeBreakfastIncluded ? 'Breakfast incl.' : 'No breakfast'}</small>
+                    </div>
+                    <div><span><QrCode size={16} /></span><small>KHQR Pay</small></div>
+                    <div><span><ShieldCheck size={16} /></span><small>48h Cancel</small></div>
+                  </div>
+
+                  <div className="ref-subhead rmd-detail-subhead">
+                    <h3>Choose Rate Plan</h3>
+                    <small className="tabular-nums rmd-dates-chip">{formatShortDate(checkIn)} – {formatShortDate(checkOut)} · {nights}n</small>
+                  </div>
+                  <div className="rmd-rate-selector">
+                    {(['ROOM_ONLY', 'BREAKFAST_INCLUDED'] as const).map((plan) => {
+                      const isActive = detailRatePlan === plan
+                      const planDelta =
+                        plan === 'BREAKFAST_INCLUDED' && !baseIncludesBreakfast
+                          ? breakfastDeltaPerNight
+                          : plan === 'ROOM_ONLY' && baseIncludesBreakfast
+                            ? -Math.min(breakfastDeltaPerNight, Math.round((nightlyBase) * 0.15))
+                            : 0
+                      const planNightly = Math.max(0, nightlyBase + planDelta)
+                      return (
+                        <button
+                          key={plan}
+                          type="button"
+                          className={`rmd-rate-option${isActive ? ' active' : ''}`}
+                          onClick={() => setDetailRatePlan(plan)}
+                        >
+                          <div>
+                            <div className="rmd-rate-option-top">
+                              <strong>{plan === 'ROOM_ONLY' ? 'Room Only' : 'Breakfast Included'}</strong>
+                              <span className={`rmd-avail-chip ${avail.tone}`}>{avail.label}</span>
+                            </div>
+                            <small>
+                              {plan === 'ROOM_ONLY'
+                                ? 'Flexible 48h cancellation · Pay with Bakong KHQR'
+                                : 'Daily Khmer & Western breakfast for guests'}
+                            </small>
+                          </div>
+                          <div className="rmd-rate-option-price">
+                            <b className="tabular-nums">{formatCents(planNightly, currency)}</b>
+                            <small>/night</small>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="rmd-browse-others"
+                    onClick={() => {
+                      setSelectedHotel(null)
+                      setTab('Search')
+                    }}
+                  >
+                    Browse other suites &amp; rooms →
+                  </button>
+
+                  <div className="ref-subhead rmd-detail-subhead">
+                    <h3>Price &amp; Tax Breakdown</h3>
+                  </div>
+                  <div className="rmd-breakdown-box">
+                    <div className="rmd-breakdown-row">
+                      <span>{formatCents(activeNightlyAnchor, currency)} × {nights} {nights === 1 ? 'night' : 'nights'} (subtotal)</span>
+                      <span className="tabular-nums">{formatCents(activeSubtotalCents, currency)}</span>
+                    </div>
+                    {discountCents > 0 && (
+                      <div className="rmd-breakdown-row discount">
+                        <span>{quote?.discountReason || 'Promo savings'}</span>
+                        <span className="tabular-nums">−{formatCents(discountCents, currency)}</span>
+                      </div>
+                    )}
+                    <div className="rmd-breakdown-row">
+                      <span>10% VAT</span>
+                      <span className="tabular-nums">{formatCents(vatCents, currency)}</span>
+                    </div>
+                    <div className="rmd-breakdown-row">
+                      <span>2% Accommodation tax</span>
+                      <span className="tabular-nums">{formatCents(accomTaxCents, currency)}</span>
+                    </div>
+                    {feeCents > 0 && (
+                      <div className="rmd-breakdown-row">
+                        <span>Service fee</span>
+                        <span className="tabular-nums">{formatCents(feeCents, currency)}</span>
+                      </div>
+                    )}
+                    <div className="rmd-breakdown-row total">
+                      <span>Total incl. taxes</span>
+                      <strong className="tabular-nums">{formatCents(activeTotalCents, currency)}</strong>
+                    </div>
+                  </div>
+
+                  <div className="rmd-fpcs-note">
+                    <ShieldCheck size={14} />
+                    <span>Express FPCS (GDI) passport check-in on arrival. Free cancellation up to 48 hours before check-in.</span>
+                  </div>
+                </div>
+
+                <div className="ref-detail-sticky-bar rmd-sticky-bar">
+                  <div>
+                    <small className="tabular-nums">{nights} {nights === 1 ? 'night' : 'nights'} · incl. taxes</small>
+                    <strong className="tabular-nums">{formatCents(activeTotalCents, currency)}</strong>
+                  </div>
+                  <button
+                    className="ref-book-cta rmd-hold-cta"
+                    disabled={busyAction || !currentRoom?.bookable}
+                    onClick={() => currentRoom && handleCreateHold(currentRoom, selectedHotel)}
+                  >
+                    {busyAction ? 'Holding...' : 'Hold & Book Room'}
+                  </button>
                 </div>
               </section>
             </div>
           )
         })()}
 
+        {galleryOpen && (
+          <div className="guest-sheet-backdrop" onClick={() => setGalleryOpen(false)}>
+            <section className="ref-gallery-sheet" onClick={(e) => e.stopPropagation()}>
+              <header className="mint-search-header" style={{ padding: '14px 16px' }}>
+                <button className="mint-circle-btn" onClick={() => setGalleryOpen(false)} aria-label="Back">
+                  <ArrowLeft size={17} />
+                </button>
+                <div>
+                  <strong>Gallery</strong>
+                  <small>{flagshipHotel?.name || t.heroTitle}</small>
+                </div>
+                <button className="mint-circle-btn" onClick={() => setGalleryOpen(false)} aria-label="Close">
+                  <X size={17} />
+                </button>
+              </header>
+              <div className="ref-gallery-grid">
+                <div className="ref-gallery-wide" style={{ backgroundImage: `url('/images/romdoul-siem-reap-villa.jpg')` }} />
+                <div className="ref-gallery-tile" style={{ backgroundImage: `url('/images/romdoul-battambang-suite.jpg')` }} />
+                <div className="ref-gallery-tile" style={{ backgroundImage: `url('/images/romdoul-kampot-bungalow.jpg')` }} />
+                <div className="ref-gallery-wide" style={{ backgroundImage: `url('/images/romdoul-phnom-penh-suite.jpg')` }} />
+                <div className="ref-gallery-tile" style={{ backgroundImage: `url('/images/romdoul-mondulkiri-suite.jpg')` }} />
+                <div className="ref-gallery-tile" style={{ backgroundImage: `url('/images/romdoul-kep-deluxe.jpg')` }} />
+                <div className="ref-gallery-tile" style={{ backgroundImage: `url('/images/angkor-pavilion.jpg')` }} />
+                <div className="ref-gallery-tile" style={{ backgroundImage: `url('/images/room-courtyard.jpg')` }} />
+                <div className="ref-gallery-tile" style={{ backgroundImage: `url('/images/real-grand-angkor.jpg')` }} />
+              </div>
+            </section>
+          </div>
+        )}
+
         {activeHold && (
           <div className="guest-sheet-backdrop">
             <section className="guest-search-sheet" onClick={(e) => e.stopPropagation()} style={{ maxHeight: '90%', overflowY: 'auto' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#059669', display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Clock3 size={14} /> HOLD {activeHold.reference_code} · {formatCountdown(holdMsRemaining)}
+                <span style={{ fontSize: 11, fontWeight: 700, color: holdMsRemaining <= 120_000 ? '#b91c1c' : '#059669', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Clock3 size={14} /> HOLD {activeHold.reference_code} · {holdMsRemaining <= 0 ? 'EXPIRED' : formatCountdown(holdMsRemaining)}
                 </span>
                 <button onClick={() => setActiveHold(null)} aria-label="Close checkout"><X size={16} /></button>
               </div>
-              <h2 style={{ marginTop: 6, marginBottom: 4 }}>{activeHold.hotel_name}</h2>
-              <p style={{ fontSize: 12, color: '#5c645e', margin: '0 0 10px' }}>
-                Room atomically locked for {activeHold.quote.nights} nights · {specialRequest}
+              {holdMsRemaining > 0 && holdMsRemaining <= 120_000 && (
+                <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 11.5, fontWeight: 600 }}>
+                  Hold expiring soon — complete payment before the server timer ends.
+                </div>
+              )}
+              {holdMsRemaining <= 0 && (
+                <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span>This room hold has expired.</span>
+                  {lastHoldTarget && (
+                    <button
+                      className="mint-black-btn small"
+                      disabled={busyAction}
+                      onClick={() => handleCreateHold(lastHoldTarget.room, lastHoldTarget.hotel)}
+                    >
+                      Re-hold Room
+                    </button>
+                  )}
+                </div>
+              )}
+              <h2 style={{ marginTop: 8, marginBottom: 4 }}>{activeHold.hotel_name}</h2>
+              <p style={{ fontSize: 12, color: '#6e675d', margin: '0 0 10px' }}>
+                Server-synced hold · locked for {activeHold.quote.nights} {activeHold.quote.nights === 1 ? 'night' : 'nights'} while you complete payment · {specialRequest}
               </p>
+              <div style={{ display: 'grid', gap: 8, marginBottom: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <input
+                    placeholder="Guest full name"
+                    value={guestFirstName}
+                    onChange={(e) => setGuestFirstName(e.target.value)}
+                    style={{ height: 36, padding: '0 10px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12 }}
+                  />
+                  <input
+                    placeholder="Phone (+855 ...)"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    style={{ height: 36, padding: '0 10px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12 }}
+                  />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'center' }}>
+                  <select
+                    value={arrivalWindow}
+                    onChange={(e) => setArrivalWindow(e.target.value)}
+                    style={{ height: 36, padding: '0 10px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12, background: '#fff' }}
+                  >
+                    <option value="2:00 PM – 4:00 PM">Arrival: 2:00 PM – 4:00 PM</option>
+                    <option value="4:00 PM – 8:00 PM">Arrival: 4:00 PM – 8:00 PM</option>
+                    <option value="After 8:00 PM">Arrival: After 8:00 PM</option>
+                  </select>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: '#334155', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={needTaxInvoice} onChange={(e) => setNeedTaxInvoice(e.target.checked)} />
+                    Tax Invoice
+                  </label>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#475569', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={acceptedPolicy} onChange={(e) => setAcceptedPolicy(e.target.checked)} />
+                  I accept the cancellation policy &amp; resort house rules.
+                </label>
+              </div>
               <div style={{ fontSize: 12.5, background: '#f8fafc', border: '1px solid #e2e8f0', padding: 12, borderRadius: 12, margin: '10px 0 14px', display: 'grid', gap: 5 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Room subtotal ({activeHold.quote.nights} nights)</span>
@@ -1210,7 +2268,7 @@ export default function GuestBookingApp() {
                   <button
                     className="mint-black-btn"
                     style={{ width: '100%', height: 44 }}
-                    disabled={busyAction || holdMsRemaining <= 0}
+                    disabled={busyAction || holdMsRemaining <= 0 || !acceptedPolicy}
                     onClick={() => handlePayHold('bakong_khqr')}
                   >
                     Confirm KHQR Settlement
@@ -1221,13 +2279,13 @@ export default function GuestBookingApp() {
                   <button
                     className="mint-black-btn"
                     style={{ width: '100%', height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-                    disabled={busyAction || holdMsRemaining <= 0}
+                    disabled={busyAction || holdMsRemaining <= 0 || !acceptedPolicy}
                     onClick={() => handlePayHold('bakong_khqr')}
                   >
                     <QrCode size={16} /> Pay with Bakong KHQR
                   </button>
                   <button
-                    disabled={busyAction || holdMsRemaining <= 0}
+                    disabled={busyAction || holdMsRemaining <= 0 || !acceptedPolicy}
                     onClick={() => handlePayHold('telegram_payments')}
                     style={{
                       padding: '11px 14px',
